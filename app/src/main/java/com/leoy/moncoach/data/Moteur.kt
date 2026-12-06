@@ -1,0 +1,274 @@
+package com.leoy.moncoach.data
+
+import kotlin.math.roundToInt
+
+/**
+ * v4.0 — MOTEUR DE PROGRAMMES INTELLIGENT.
+ *
+ * Fonctions pures et déterministes, pilotées par l'HISTORIQUE réel du profil
+ * (séries faites + ressentis saisis dans le Coach). Aucune donnée distante.
+ *
+ * Règles :
+ * 1) DOUBLE PROGRESSION par exercice, dans la fourchette de reps de l'objectif :
+ *    - toutes les séries de la dernière séance >= haut de fourchette
+ *      -> charge +2,5 kg (haut du corps) / +5 kg (bas du corps), JAMAIS plus
+ *      de +10 % d'une séance à l'autre ; au poids du corps -> +1 rep cible ;
+ *    - bas de fourchette manqué 1 fois -> on maintient ;
+ *    - manqué 2 fois de suite -> charge -7,5 % (ou -1 rep au poids du corps).
+ * 2) 1RM estimé par la formule d'Epley depuis les séries RÉELLES ; la charge de
+ *    travail dérive des performances. Le % du poids du corps (Conseils) ne sert
+ *    QUE pour un exercice jamais pratiqué.
+ * 3) AUTORÉGULATION : ressenti de la dernière séance — « FACILE » -> petit bonus
+ *    (+2,5 kg / +1 rep), « DUR » -> -5 % et -1 série. En cas de conflit, le
+ *    ressenti NÉGATIF prime toujours (on ne charge jamais après un « trop dur »).
+ * 4) PÉRIODISATION : cycles de 4 semaines depuis Profil.debutCycleMillis
+ *    (ou la première séance connue) : semaines 1-3 progression, semaine 4
+ *    DÉCHARGE (volume x0,6, charges x0,9). Décharge ANTICIPÉE si >= 2 exercices
+ *    en double échec, ou >= 2 séances manquées la semaine précédente.
+ * 5) SÉCURITÉ D'ABORD : le résultat repasse par les gardes existantes — plafond
+ *    Junior (jamais de charge au-delà du plafond Conseils junior), ADO prudent,
+ *    ajustements d'âge de Conseils pour les séries/repos de base.
+ */
+object Moteur {
+
+    const val RESSENTI_DUR = "DUR"
+    const val RESSENTI_OK = "OK"
+    const val RESSENTI_FACILE = "FACILE"
+
+    /** Fourchette de reps cible selon l'objectif (bas, haut). */
+    fun fourchette(p: Profil, compose: Boolean): IntRange = when (p.objectif) {
+        Objectif.FORCE -> 4..6
+        Objectif.MASSE -> 8..12
+        Objectif.PERTE -> 12..15
+        Objectif.FORME -> 8..12
+    }
+
+    /** 1RM estimé (Epley) : charge x (1 + reps/30). 0 si pas de charge. */
+    fun unRM(chargeKg: Double, reps: Int): Double =
+        if (chargeKg <= 0.0 || reps <= 0) 0.0 else chargeKg * (1.0 + reps / 30.0)
+
+    /** Meilleur 1RM estimé d'un exercice dans tout l'historique. */
+    fun meilleurUnRM(hist: List<SeanceFaite>, exerciceId: String): Double =
+        hist.flatMap { it.series }.filter { it.exerciceId == exerciceId }
+            .maxOfOrNull { unRM(it.poidsKg, it.reps) } ?: 0.0
+
+    /** Séries de la séance la plus récente contenant cet exercice (vide si jamais pratiqué). */
+    fun dernieresSeries(hist: List<SeanceFaite>, exerciceId: String): List<SerieFaite> {
+        val triees = hist.sortedByDescending { it.dateMillis }
+        for (s in triees) {
+            val dedans = s.series.filter { it.exerciceId == exerciceId }
+            if (dedans.isNotEmpty()) return dedans
+        }
+        return emptyList()
+    }
+
+    /** Les deux dernières séances contenant l'exercice (pour le double échec). */
+    fun deuxDernieresSeries(hist: List<SeanceFaite>, exerciceId: String): List<List<SerieFaite>> {
+        val triees = hist.sortedByDescending { it.dateMillis }
+        val res = mutableListOf<List<SerieFaite>>()
+        for (s in triees) {
+            val dedans = s.series.filter { it.exerciceId == exerciceId }
+            if (dedans.isNotEmpty()) { res.add(dedans); if (res.size == 2) break }
+        }
+        return res
+    }
+
+    fun dernierRessenti(hist: List<SeanceFaite>, exerciceId: String): String? {
+        val triees = hist.sortedByDescending { it.dateMillis }
+        for (s in triees) s.ressentis[exerciceId]?.let { return it }
+        return null
+    }
+
+    private fun arrondir25(x: Double): Double = (x / 2.5).roundToInt() * 2.5
+
+    /** Bas du corps = jambes ou patterns squat/charnière/fentes : paliers de +5 kg. */
+    private fun estBasDuCorps(e: Exercice): Boolean =
+        e.groupe == Groupe.JAMBES || e.animationPattern in setOf(
+            AnimationPattern.SQUAT, AnimationPattern.HINGE, AnimationPattern.LUNGE
+        )
+
+    /** Semaine dans le cycle de 4 semaines (0..3) ; 3 = décharge. */
+    fun semaineDansCycle(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Int {
+        val debut = when {
+            p.debutCycleMillis > 0 -> p.debutCycleMillis
+            hist.isNotEmpty() -> hist.minOf { it.dateMillis }
+            else -> return 0
+        }
+        val semaines = ((maintenantMillis - debut) / (7L * 86_400_000L)).toInt().coerceAtLeast(0)
+        return semaines % 4
+    }
+
+    /** Nombre d'exercices en double échec (bas de fourchette manqué 2 fois de suite). */
+    fun nbDoublesEchecs(p: Profil, hist: List<SeanceFaite>): Int {
+        if (hist.isEmpty()) return 0
+        val ids = hist.flatMap { it.series }.map { it.exerciceId }.distinct()
+        return ids.count { id ->
+            val e = Bibliotheque.parId(id)
+            if (e.aDuree) return@count false
+            val f = fourchette(p, e.compose)
+            val deux = deuxDernieresSeries(hist, id)
+            deux.size == 2 && deux.all { series -> series.all { it.reps < f.first } }
+        }
+    }
+
+    /** Séances manquées la semaine précédente (attendues - faites, borné à >= 0). */
+    fun seancesManqueesSemainePrecedente(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Int {
+        val jourMs = 86_400_000L
+        val debutSemainePrecedente = maintenantMillis - 7 * jourMs
+        val faites = hist.count { it.dateMillis in debutSemainePrecedente..maintenantMillis }
+        return maxOf(0, p.joursParSemaine - faites)
+    }
+
+    /**
+     * Rupture de rythme : l'utilisateur s'entraînait il y a 8-14 jours mais
+     * RIEN la semaine écoulée -> reprise en douceur (décharge anticipée).
+     * (Un simple compteur « attendues - faites » déclencherait à tort en
+     * milieu de semaine, quand les séances restantes ne sont pas encore dues.)
+     */
+    fun ruptureDeRythme(hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Boolean {
+        val jourMs = 86_400_000L
+        val actifAvant = hist.any { it.dateMillis in (maintenantMillis - 14 * jourMs) until (maintenantMillis - 7 * jourMs) }
+        val rienCetteSemaine = hist.none { it.dateMillis >= maintenantMillis - 7 * jourMs }
+        return actifAvant && rienCetteSemaine
+    }
+
+    fun estSemaineDecharge(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Boolean =
+        semaineDansCycle(p, hist, maintenantMillis) == 3 ||
+            nbDoublesEchecs(p, hist) >= 2 ||
+            ruptureDeRythme(hist, maintenantMillis)
+
+    /** Cible complète d'un exercice pour la prochaine séance, AVEC son explication. */
+    data class Cible(
+        val series: Int, val repsCible: Int, val repsMax: Int?,
+        val chargeKg: Double?, val reposSec: Int, val explication: String
+    )
+
+    fun cible(e: Exercice, p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Cible {
+        val base = Programme.planPour(e, p) // séries/repos/charge de départ + gardes âge et junior
+        if (e.aDuree) return Cible(base.series, base.repsCible, null, null, base.reposSec,
+            if (hist.isEmpty()) "Première fois : durée prudente." else "Durée cible selon ton niveau.")
+        val f = fourchette(p, e.compose)
+        val dernieres = dernieresSeries(hist, e.id)
+        if (dernieres.isEmpty()) {
+            return Cible(base.series, base.repsCible, f.last, base.chargeSuggereeKg, base.reposSec,
+                "Première fois : charge de départ prudente, on apprend le mouvement.")
+        }
+        val chargeReelle = dernieres.maxOf { it.poidsKg }
+        val auPoidsDuCorps = chargeReelle <= 0.0 && base.chargeSuggereeKg == null
+        var charge: Double? = if (auPoidsDuCorps) null else maxOf(chargeReelle, 0.0)
+        var reps = f.first + (f.last - f.first) / 2 // milieu de fourchette par défaut
+        var series = base.series
+        var explication: String
+        val toutesEnHaut = dernieres.all { it.reps >= f.last }
+        val toutesEnBas = dernieres.all { it.reps < f.first }
+        val deux = deuxDernieresSeries(hist, e.id)
+        val doubleEchec = toutesEnBas && deux.size == 2 && deux[1].all { it.reps < f.first }
+        when {
+            doubleEchec -> {
+                if (charge != null && charge > 0) {
+                    charge = maxOf(2.5, arrondir25(charge * 0.925))
+                    explication = "Deux fois sous la cible : on baisse un peu (${fmt(charge)} kg) pour repartir proprement."
+                } else {
+                    reps = maxOf(1, f.first - 1)
+                    explication = "Deux fois sous la cible : on vise $reps reps pour repartir proprement."
+                }
+            }
+            toutesEnHaut -> {
+                if (charge != null && charge > 0) {
+                    val pas = if (estBasDuCorps(e)) 5.0 else 2.5
+                    val plafond = charge * 1.10 // JAMAIS plus de +10 %
+                    // Arrondi vers le BAS au palier de 2,5 : un arrondi au plus
+                    // proche pourrait dépasser le plafond de +10 %.
+                    val proposee = kotlin.math.floor(minOf(charge + pas, plafond) / 2.5) * 2.5
+                    charge = maxOf(charge, proposee)
+                    explication = "+${fmt(charge - chargeReelle)} kg : tu as fait ${dernieres.size}×${f.last} la dernière fois."
+                    reps = f.first
+                } else {
+                    reps = minOf(f.last + 1, f.last + 2)
+                    explication = "+1 rep : tu as atteint le haut de la fourchette (${f.last} reps) la dernière fois."
+                }
+            }
+            toutesEnBas -> {
+                explication = "On garde la même charge : la cible (${f.first}-${f.last} reps) n'est pas encore atteinte."
+                reps = f.first
+            }
+            else -> {
+                explication = "Même charge : vise le haut de la fourchette (${f.last} reps) cette fois."
+                reps = minOf(f.last, (dernieres.maxOf { it.reps } + 1))
+            }
+        }
+        // ---- Autorégulation : le ressenti prime, surtout en négatif ----
+        when (dernierRessenti(hist, e.id)) {
+            RESSENTI_DUR -> {
+                if (charge != null && charge > 0) charge = maxOf(2.5, arrondir25(charge * 0.95))
+                series = maxOf(1, series - 1)
+                explication = "C'était trop dur la dernière fois : charge -5 % et une série de moins."
+            }
+            RESSENTI_FACILE -> {
+                if (!doubleEchec && !toutesEnBas) {
+                    if (charge != null && charge > 0) {
+                        val plafond = chargeReelle * 1.10
+                        charge = maxOf(charge ?: 0.0, minOf(arrondir25((charge ?: 0.0) + 2.5), if (plafond > 0) plafond else (charge ?: 0.0) + 2.5))
+                        explication = "C'était trop facile la dernière fois : on ajoute un peu de charge."
+                    } else {
+                        reps += 1
+                        explication = "C'était trop facile la dernière fois : +1 rep cible."
+                    }
+                }
+            }
+        }
+        // ---- Décharge ----
+        if (estSemaineDecharge(p, hist, maintenantMillis)) {
+            series = maxOf(1, (series * 0.6).roundToInt())
+            if (charge != null && charge > 0) charge = arrondir25(charge * 0.9)
+            explication = "Semaine de décharge : volume réduit pour récupérer et mieux repartir. ($explication)"
+        }
+        // ---- Garde JUNIOR : jamais au-delà du plafond Conseils, jamais d'augmentation forcée ----
+        if (p.estJunior()) {
+            val plafondJunior = Conseils.chargeSuggeree(e, p)
+            charge = when {
+                plafondJunior == null -> null
+                charge == null -> plafondJunior
+                else -> minOf(charge, plafondJunior)
+            }
+            series = series.coerceIn(2, 3)
+        }
+        return Cible(series, reps, f.last, charge, base.reposSec, explication)
+    }
+
+    /** Applique le moteur à un plan de base : séries/reps/charge/explication remplacés par la cible. */
+    fun appliquer(plan: ExercicePlan, p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): ExercicePlan {
+        val e = Bibliotheque.parId(plan.exerciceId)
+        val c = cible(e, p, hist, maintenantMillis)
+        return plan.copy(
+            series = c.series,
+            repsCible = if (e.aDuree) plan.repsCible else c.repsCible,
+            repsMax = c.repsMax,
+            repsLabel = if (e.aDuree) plan.repsLabel else "${c.repsCible} reps (fourchette ${fourchette(p, e.compose).first}-${fourchette(p, e.compose).last})",
+            chargeSuggereeKg = c.chargeKg,
+            explication = c.explication
+        )
+    }
+
+    /** Message coach principal du jour (Accueil) : la première explication « notable » du jour, sinon la décharge, sinon un encouragement. */
+    fun messageCoach(jour: JourProgramme, p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): String {
+        if (hist.isEmpty()) return "Première séance : on découvre les mouvements, technique d'abord."
+        if (estSemaineDecharge(p, hist, maintenantMillis)) return "Semaine de décharge : on récupère pour mieux progresser ensuite."
+        val notable = jour.exercices.firstOrNull { it.explication.contains("+") || it.explication.contains("baisse") || it.explication.contains("trop") }
+        if (notable != null) {
+            val e = Bibliotheque.parId(notable.exerciceId)
+            return "Aujourd'hui : ${notable.explication} (${e.nom})"
+        }
+        return "Aujourd'hui : vise le haut de tes fourchettes de reps, c'est comme ça qu'on progresse."
+    }
+
+    /** Plages de séries hebdomadaires par groupe visées selon l'objectif (Étape 4 — documentées). */
+    fun cibleSeriesParGroupe(p: Profil): IntRange = when (p.objectif) {
+        Objectif.MASSE -> 10..16
+        Objectif.FORCE -> 8..12
+        Objectif.PERTE -> 8..12
+        Objectif.FORME -> 6..10
+    }
+
+    private fun fmt(x: Double): String = if (x % 1.0 == 0.0) x.toInt().toString() else x.toString()
+}

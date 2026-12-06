@@ -1,0 +1,656 @@
+package com.leoy.moncoach.ui
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items as gridItems
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.Autocollant
+import com.leoy.moncoach.data.Autocollants
+import com.leoy.moncoach.data.Besoin
+import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Conseils
+import com.leoy.moncoach.data.Durees
+import com.leoy.moncoach.data.NiveauAutocollant
+import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.Equipement
+import com.leoy.moncoach.data.Exercice
+import com.leoy.moncoach.data.Groupe
+import com.leoy.moncoach.data.SeanceFaite
+import com.leoy.moncoach.data.Stats
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+@Composable
+fun EcranProgres(
+    historique: List<SeanceFaite>,
+    profilActif: Profil,
+    famille: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
+    autocollants: Map<String, Autocollant> = emptyMap()
+) {
+    val fmt = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.CANADA_FRENCH) }
+    val volumeTotal = historique.sumOf { it.volumeKg }
+    val records = Stats.records(historique)
+    val scores = Stats.scoresParGroupe(historique)
+    val maxScore = (scores.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+    val junior = profilActif.estJunior()
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text("Progrès", style = MaterialTheme.typography.headlineLarge)
+        }
+
+        // ---- v4.2 (maquette Progrès) : les graphiques (barre segmentée,
+        // force, volume, régularité) viennent EN PREMIER, juste sous le
+        // titre — les cartes de stats passent après.
+        if (historique.isNotEmpty() && !junior) {
+            item { GraphiquesProgres(historique, profilActif) }
+        }
+
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
+                if (junior) {
+                    StatCarteV2("Étoiles", "★ ${com.leoy.moncoach.data.Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
+                } else {
+                    StatCarteV2("Volume total", "${"%.0f".format(volumeTotal)} kg", OrangeAccent, Modifier.weight(1f))
+                }
+                StatCarteV2("Streak", "${Stats.streakJours(historique)} j", RoseAccent, Modifier.weight(1f))
+            }
+            Spacer(Modifier.height(6.dp))
+            Text("Cette semaine : ${Stats.seancesCetteSemaine(historique)} séance(s)", color = TexteDoux, fontSize = 13.sp)
+        }
+
+        // ---- Gamification junior : étoiles, niveau, badges (jamais de charges) ----
+        if (junior) {
+            val etoiles = com.leoy.moncoach.data.Gamification.etoiles(historique)
+            val niveau = com.leoy.moncoach.data.Gamification.niveauJunior(etoiles)
+            val prochain = com.leoy.moncoach.data.Gamification.prochainNiveau(etoiles)
+            item {
+                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Tes étoiles : ★ $etoiles", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = OrangeAccent)
+                        Text("Niveau : $niveau", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            if (prochain != null) "Plus que ${prochain.second} étoile(s) pour devenir ${prochain.first} !"
+                            else "Niveau maximum atteint, champion !",
+                            color = TexteDoux, fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+            item { Text("Tes badges", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            items(com.leoy.moncoach.data.Gamification.badges(historique, profilActif.joursParSemaine)) { b ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(b.nom, fontWeight = FontWeight.SemiBold, color = if (b.obtenu) VertEnergie else TexteDoux)
+                        Text(b.description, color = TexteDoux, fontSize = 12.sp)
+                    }
+                    Text(if (b.obtenu) "★" else "☆", fontSize = 20.sp, color = if (b.obtenu) OrangeAccent else TexteDoux)
+                }
+            }
+        }
+
+        // ---- v3.1 : album d'autocollants (Junior et Ado) ----
+        if (Autocollants.concerne(profilActif)) {
+            item {
+                GrilleAlbum(profilActif, autocollants)
+            }
+        }
+
+        // ---- Tableau de famille : la RÉGULARITÉ seulement (séances, streak) ;
+        //      étoiles pour les moins de 18 ans, volume pour les adultes.
+        //      Jamais les charges des enfants. ----
+        if (famille.size >= 2) {
+            item {
+                Text("Famille", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                Text("Qui garde le rythme ? On compare les séances et la régularité, pas les charges.", color = TexteDoux, fontSize = 12.sp)
+            }
+            items(famille, key = { it.first.id }) { (membre, histMembre) ->
+                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.padding(14.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        AvatarProfil(membre, taille = 46.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                membre.nomAffiche() + if (membre.id == profilActif.id) " (toi)" else "",
+                                fontWeight = FontWeight.Bold, fontSize = 15.sp
+                            )
+                            Text(
+                                "${Stats.seancesCetteSemaine(histMembre)} séance(s) cette semaine — streak ${Stats.streakJours(histMembre)} j — ${histMembre.size} au total",
+                                color = TexteDoux, fontSize = 12.sp
+                            )
+                        }
+                        if ((membre.age ?: 18) < 18) {
+                            Text("★ ${com.leoy.moncoach.data.Gamification.etoiles(histMembre)}", fontWeight = FontWeight.ExtraBold, color = OrangeAccent, fontSize = 16.sp)
+                        } else {
+                            Text("${"%.0f".format(histMembre.sumOf { it.volumeKg })} kg", fontWeight = FontWeight.ExtraBold, color = VertEnergie, fontSize = 14.sp)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!junior) {
+            item {
+                Text("Score de force par groupe musculaire", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+                Text("Somme de tes poids max par exercice (kg). Il apparaît dès tes premières séances.", color = TexteDoux, fontSize = 12.sp)
+            }
+            if (scores.isEmpty()) {
+                item { Text("Aucune donnée pour le moment. Termine une séance pour voir tes scores.", color = TexteDoux) }
+            } else {
+                items(Groupe.values().toList()) { g ->
+                    val sc = scores[g] ?: 0.0
+                    Column {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text(g.label, fontWeight = FontWeight.SemiBold)
+                            Text(if (sc == 0.0) "—" else "${"%.0f".format(sc)} pts", fontWeight = FontWeight.Bold, color = couleurGroupe(g))
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        androidx.compose.material3.LinearProgressIndicator(
+                            progress = { (sc / maxScore).toFloat() },
+                            color = couleurGroupe(g),
+                            modifier = Modifier.fillMaxWidth().height(8.dp)
+                        )
+                    }
+                }
+            }
+            item { Text("Records personnels (poids max)", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            if (records.isEmpty()) {
+                item { Text("Aucun record pour le moment.", color = TexteDoux) }
+            } else {
+                items(records.entries.sortedByDescending { it.value }.toList()) { (id, poids) ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(Bibliotheque.parId(id).nom)
+                        Text("${"%.1f".format(poids)} kg", fontWeight = FontWeight.Bold, color = OrangeAccent)
+                    }
+                }
+            }
+        }
+        item { Text("Historique des séances", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+        if (historique.isEmpty()) {
+            item { EtatVide(titre = "Aucune séance pour le moment", phrase = "Termine ta première séance et reviens voir tes progrès ici.", icone = IconeGraphique) }
+        } else {
+            items(historique) { s ->
+                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(14.dp)) {
+                        Text(s.nomJour, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${fmt.format(Date(s.dateMillis))} — ${s.dureeSec / 60} min — ${"%.0f".format(s.volumeKg)} kg — ${s.series.size} séries",
+                            color = TexteDoux, fontSize = 12.sp
+                        )
+                        // v3.1 : temps passé par exercice (chrono), si la séance en contient
+                        if (s.dureesParExercice.isNotEmpty()) {
+                            Text(
+                                s.dureesParExercice.entries.joinToString(" · ") { (id, sec) ->
+                                    "${Bibliotheque.parId(id).nom} : ${Durees.format(sec)}"
+                                },
+                                color = TexteDoux, fontSize = 11.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Conservé pour compatibilité avec d'anciens écrans. */
+@Composable
+fun StatCarte(titre: String, valeur: String, modifier: Modifier = Modifier) {
+    StatCarteV2(titre, valeur, VertEnergie, modifier)
+}
+
+/** Couleur d'un niveau d'autocollant (bronze, argent, or, arc-en-ciel). */
+fun couleurNiveauAutocollant(n: NiveauAutocollant?): androidx.compose.ui.graphics.Color = when (n) {
+    NiveauAutocollant.BRONZE -> androidx.compose.ui.graphics.Color(0xFFD08A4E)
+    NiveauAutocollant.ARGENT -> androidx.compose.ui.graphics.Color(0xFFC7D0D9)
+    NiveauAutocollant.OR -> androidx.compose.ui.graphics.Color(0xFFFFC93C)
+    NiveauAutocollant.LEGENDE -> RoseAccent
+    null -> TexteDoux
+}
+
+/**
+ * v3.1 — « Mon album d'autocollants » : grille de tous les autocollants que le
+ * profil peut gagner. Gagnés = GIF en couleur, niveau et compteur ; non gagnés =
+ * silhouette grisée avec le nom de l'exercice à faire. Trophée spécial si la
+ * collection est complète. Utilisé dans Progrès et dans le Profil junior/ado.
+ */
+@Composable
+fun GrilleAlbum(profil: Profil, collection: Map<String, Autocollant>) {
+    val possibles = Autocollants.album(profil)
+    val gagnes = Autocollants.nbGagnes(collection)
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Icon(IconeTrophee, contentDescription = "Album", tint = OrangeAccent)
+            Text("Mon album d'autocollants", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+        }
+        Text(
+            "$gagnes / ${possibles.size} autocollants — termine un exercice au complet dans le Coach pour gagner le sien !",
+            color = TexteDoux, fontSize = 13.sp
+        )
+        if (Autocollants.collectionComplete(collection, profil)) {
+            CarteModerne(modifier = Modifier.fillMaxWidth(), couleur = Surface2) {
+                Row(
+                    Modifier.padding(16.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(IconeTrophee, contentDescription = "Trophée", tint = OrangeAccent, modifier = Modifier.padding(2.dp))
+                    Column {
+                        Text("COLLECTION COMPLÈTE !", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = OrangeAccent)
+                        Text("Tu as gagné tous les autocollants au moins en Bronze. Champion !", color = TexteDoux, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+        possibles.chunked(3).forEach { rangee ->
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                rangee.forEach { e ->
+                    val a = collection[e.id]
+                    val niveau = NiveauAutocollant.pour(a?.compteur ?: 0)
+                    CarteModerne(modifier = Modifier.weight(1f)) {
+                        Column(Modifier.padding(8.dp)) {
+                            androidx.compose.foundation.layout.Box(
+                                if (a == null) Modifier.alpha(0.30f) else Modifier
+                            ) {
+                                GifExercice(e, modifier = Modifier.fillMaxWidth(), compact = true)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(e.nom, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2)
+                            Spacer(Modifier.height(4.dp))
+                            if (a != null && niveau != null) {
+                                Text(
+                                    "${niveau.label} · ×${a.compteur}",
+                                    fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
+                                    color = couleurNiveauAutocollant(niveau)
+                                )
+                                val prochain = NiveauAutocollant.prochainSeuil(a.compteur)
+                                Text(
+                                    if (prochain != null) "Plus que ${prochain - a.compteur} pour monter" else "Niveau max !",
+                                    color = TexteDoux, fontSize = 10.sp
+                                )
+                            } else {
+                                Text("À gagner", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TexteDoux)
+                                Text("Termine cet exercice !", color = TexteDoux, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+                repeat(3 - rangee.size) { Spacer(Modifier.weight(1f)) }
+            }
+        }
+    }
+}
+
+/**
+ * v4.1 — Graphiques de progression (Canvas Compose, zéro dépendance).
+ * Sélecteur de période (8 semaines / 6 mois / 1 an) pour la courbe de
+ * force ; carte « Force estimée » (gros chiffre animé, trait 3 dp) ;
+ * « Volume cette semaine » en séries par groupe avec zone cible du
+ * Moteur et retard en orange ; régularité 4 semaines en carrés de
+ * 22 dp ; comparaison semaine vs précédente et heatmap 12 semaines
+ * conservées de la v4.0.
+ */
+@Composable
+fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
+    val jourMs = 86_400_000L
+    val maintenant = System.currentTimeMillis()
+    var periodeIndex by remember { mutableStateOf(0) }
+    val semainesPeriode = listOf(8, 26, 52)[periodeIndex]
+    val histPeriode = historique.filter { it.dateMillis >= maintenant - semainesPeriode * 7 * jourMs }
+
+    BarreSegmentee(
+        options = listOf("8 semaines", "6 mois", "1 an"),
+        selection = periodeIndex,
+        onChoisir = { periodeIndex = it },
+        modifier = Modifier.fillMaxWidth()
+    )
+    Spacer(Modifier.height(12.dp))
+
+    // ---------- Carte « Force estimée » (1RM Epley) ----------
+    val exosAvecCharge = histPeriode.flatMap { it.series }.filter { it.poidsKg > 0 }
+        .map { it.exerciceId }.distinct()
+    if (exosAvecCharge.isNotEmpty()) {
+        var choix by remember { mutableStateOf(exosAvecCharge.first()) }
+        if (choix !in exosAvecCharge) choix = exosAvecCharge.first()
+        val points = histPeriode.sortedBy { it.dateMillis }.mapNotNull { seance ->
+            val dedans = seance.series.filter { it.exerciceId == choix }
+            if (dedans.isEmpty()) null
+            else dedans.maxOf { com.leoy.moncoach.data.Moteur.unRM(it.poidsKg, it.reps) }
+        }
+        CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                // v4.2 (maquette) : « {Exercice} · force estimée » à gauche,
+                // « 1RM estimé » en tertiaire à droite.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "${Bibliotheque.parId(choix).nom} · force estimée",
+                        style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
+                    )
+                    Text("1RM estimé", color = TexteTertiaire, fontSize = 12.5.sp)
+                }
+                // v4.2.1 (captures vs prototype) : la rangée de puces de
+                // choix d'exercice n'existe pas dans le prototype — elle
+                // débordait de la carte (puce coupée au bord droit) et
+                // repoussait la carte régularité hors du premier écran.
+                // Retirée : la courbe montre le premier exercice chargé
+                // de la période (le plus ancien travaillé).
+                if (points.isNotEmpty()) {
+                    val dernier = points.last()
+                    val premier = points.first()
+                    // v4.2 (maquette) : variation en KG (« +6 kg »), plus en %.
+                    val variationKg = dernier - premier
+                    val chiffreAnime by androidx.compose.animation.core.animateIntAsState(
+                        targetValue = dernier.toInt(),
+                        animationSpec = androidx.compose.animation.core.tween(600),
+                        label = "compteur1RM"
+                    )
+                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("$chiffreAnime kg", style = styleGrosChiffre(44), color = TextePrincipal)
+                        if (points.size >= 2) {
+                            Text(
+                                "${if (variationKg >= 0) "+" else "−"}${fmtKg(kotlin.math.abs(variationKg))} kg",
+                                color = if (variationKg >= 0) VertEnergie else OrangeAccent,
+                                fontWeight = FontWeight.Bold, fontSize = 15.sp, style = StyleTabulaire
+                            )
+                        }
+                    }
+                }
+                if (points.size >= 2) {
+                    val maxY = (points.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+                    val minY = (points.minOrNull() ?: 0.0)
+                    Canvas(Modifier.fillMaxWidth().height(130.dp)) {
+                        // v4.2 : 3 lignes horizontales discrètes (bas / milieu / haut).
+                        val couleurLigne = TexteTertiaire.copy(alpha = 0.25f)
+                        listOf(0.08f, 0.5f, 0.92f).forEach { f ->
+                            drawLine(couleurLigne, Offset(0f, size.height * f), Offset(size.width, size.height * f), strokeWidth = 1f)
+                        }
+                        val pasX = size.width / (points.size - 1).coerceAtLeast(1)
+                        var precedent: Offset? = null
+                        points.forEachIndexed { i, v ->
+                            val pt = Offset(
+                                x = i * pasX,
+                                y = size.height - ((v - minY * 0.9) / (maxY - minY * 0.9)).toFloat() * (size.height - 20f) - 8f
+                            )
+                            if (precedent != null) drawLine(VertEnergie, precedent!!, pt, strokeWidth = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                            drawCircle(VertEnergie, radius = 4.5.dp.toPx() / 1.6f, center = pt)
+                            precedent = pt
+                        }
+                    }
+                    // v4.2 (maquette) : étiquettes de séances espacées S1/S3/S5/S8.
+                    val idxLabels = listOf(0, points.size / 3, 2 * points.size / 3, points.size - 1).distinct()
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        idxLabels.forEach { idx ->
+                            Text("S${idx + 1}", color = TexteTertiaire, fontSize = 11.sp, style = StyleTabulaire)
+                        }
+                    }
+                } else {
+                    Text("Fais au moins 2 séances avec cet exercice pour voir sa courbe.", fontSize = 13.sp, color = TexteDoux)
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    // ---------- Carte « Volume cette semaine » : séries par groupe, zone cible ----------
+    val cible = com.leoy.moncoach.data.Moteur.cibleSeriesParGroupe(profilActif)
+    val seriesParGroupe = mutableMapOf<Groupe, Int>()
+    historique.filter { it.dateMillis >= maintenant - 7 * jourMs }.forEach { seance ->
+        seance.series.forEach { serie ->
+            val g = Bibliotheque.parId(serie.exerciceId).groupe
+            seriesParGroupe[g] = (seriesParGroupe[g] ?: 0) + 1
+        }
+    }
+    if (seriesParGroupe.isNotEmpty()) {
+        val echelle = maxOf(cible.last, seriesParGroupe.values.maxOrNull() ?: 0, 1).toFloat()
+        val retards = Groupe.values().filter { g ->
+            val n = seriesParGroupe[g] ?: 0
+            n in 1 until cible.first
+        }
+        CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                // v4.2 (maquette) : titre + légende « séries · zone cible
+                // claire » en tertiaire à droite.
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Volume cette semaine", style = MaterialTheme.typography.titleSmall)
+                    Text("séries · zone cible claire", color = TexteTertiaire, fontSize = 11.5.sp)
+                }
+                // v4.2.1 (captures vs prototype) : ordre des lignes du
+                // prototype — Pectoraux, Dos, Épaules, Bras, Jambes (les
+                // jambes en dernier), puis les autres groupes éventuels.
+                // Groupe.values() mettait les jambes en 3e position.
+                val ordreVolume = listOf(
+                    Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS,
+                    Groupe.JAMBES, Groupe.ABDOS, Groupe.CARDIO, Groupe.MOBILITE
+                )
+                ordreVolume.forEach { g ->
+                    val n = seriesParGroupe[g] ?: 0
+                    if (n == 0 && g != Groupe.PECTORAUX && g != Groupe.DOS && g != Groupe.JAMBES) return@forEach
+                    val enRetard = n in 1 until cible.first
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(g.label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.width(76.dp), color = if (enRetard) OrangeAccent else TextePrincipal)
+                        Box(
+                            Modifier.weight(1f).height(16.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).background(Surface2)
+                        ) {
+                            // v4.2 : la zone cible (teinte claire) couvre la
+                            // PLAGE cible [first..last] DERRIÈRE le remplissage
+                            // (la v4.1 la dessinait de 0 à last — corrigé).
+                            Row(Modifier.fillMaxWidth().height(16.dp)) {
+                                if (cible.first > 0) Spacer(Modifier.weight(cible.first.toFloat()))
+                                Box(
+                                    Modifier.weight((cible.last - cible.first).coerceAtLeast(1).toFloat())
+                                        .height(16.dp)
+                                        .background(AccentAplat.copy(alpha = 0.18f))
+                                )
+                                val reste = echelle - cible.last
+                                if (reste > 0f) Spacer(Modifier.weight(reste))
+                            }
+                            // Remplissage : accent partout (orange si retard).
+                            Box(
+                                Modifier.fillMaxWidth((n / echelle).coerceIn(0f, 1f)).height(16.dp)
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+                                    .background(if (enRetard) OrangeAccent else AccentAplat)
+                            )
+                        }
+                        Text("$n", fontFamily = PoliceTitres, fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, color = if (enRetard) OrangeAccent else TextePrincipal)
+                    }
+                }
+                // Phrase de retard justifiée par les données (le moteur
+                // n'ajoute pas de série tout seul : on suggère, on n'affirme pas).
+                if (retards.size == 1) {
+                    val g = retards.first()
+                    Text(
+                        "${g.label} en retard : pense à cibler les ${g.label.lowercase()} à la prochaine séance.",
+                        color = OrangeAccent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold
+                    )
+                } else if (retards.size > 1) {
+                    Text(
+                        retards.joinToString(", ") { it.label } + " en retard : vise au moins ${cible.first} séries par groupe cette semaine.",
+                        color = OrangeAccent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+    }
+
+    // ---------- Carte régularité : 4 semaines, carrés de 22 dp ----------
+    val joursEpoch = historique.map {
+        val cal = java.util.Calendar.getInstance(); cal.timeInMillis = it.dateMillis
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+        cal.timeInMillis / jourMs
+    }.groupingBy { it }.eachCount()
+    val aujourdhuiEpoch = run {
+        val cal = java.util.Calendar.getInstance()
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
+        cal.timeInMillis / jourMs
+    }
+    val seances4Semaines = historique.count { it.dateMillis >= maintenant - 28 * jourMs }
+    // v4.2 (maquette) : à GAUCHE le gros compteur, à DROITE la grille
+    // 4 semaines × 7 jours alignée LUNDI → DIMANCHE (la v4.1 alignait les
+    // rangées sur aujourd'hui et mettait le total en dessous).
+    val lundiEpoch = run {
+        val cal = java.util.Calendar.getInstance()
+        val depuisLundi = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
+        aujourdhuiEpoch - depuisLundi
+    }
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Column {
+                Text("$seances4Semaines", style = styleGrosChiffre(44), color = TextePrincipal)
+                Text("séances en 4 semaines", color = TexteDoux, fontSize = 13.sp)
+            }
+            Column(
+                Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(5.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                for (semaine in 3 downTo 0) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        for (jour in 0..6) {
+                            val epoch = lundiEpoch - semaine * 7 + jour
+                            val nb = joursEpoch[epoch] ?: 0
+                            val formeCarre = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                            when {
+                                epoch > aujourdhuiEpoch -> {
+                                    // Jour futur : carré en POINTILLÉ.
+                                    Box(Modifier.size(22.dp)) {
+                                        Canvas(Modifier.fillMaxSize()) {
+                                            drawRoundRect(
+                                                color = TexteTertiaire,
+                                                style = androidx.compose.ui.graphics.drawscope.Stroke(
+                                                    width = 1.2.dp.toPx(),
+                                                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+                                                ),
+                                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                                            )
+                                        }
+                                    }
+                                }
+                                else -> Box(
+                                    Modifier.size(22.dp).clip(formeCarre)
+                                        .background(
+                                            when {
+                                                nb >= 3 -> AccentAplat
+                                                nb == 2 -> VertEnergie.copy(alpha = 0.75f)
+                                                nb == 1 -> VertEnergie.copy(alpha = 0.4f)
+                                                else -> Surface2
+                                            }
+                                        )
+                                        .then(
+                                            if (epoch == aujourdhuiEpoch)
+                                                Modifier.border(2.dp, AccentAplat, formeCarre)
+                                            else Modifier
+                                        )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    // ---------- Comparaison semaine courante vs précédente (v4.0, conservée) ----------
+    val volCetteSemaine = historique.filter { it.dateMillis >= maintenant - 7 * jourMs }.sumOf { it.volumeKg }
+    val volSemainePrec = historique.filter { it.dateMillis in (maintenant - 14 * jourMs) until (maintenant - 7 * jourMs) }.sumOf { it.volumeKg }
+    val nbCetteSemaine = historique.count { it.dateMillis >= maintenant - 7 * jourMs }
+    val nbSemainePrec = historique.count { it.dateMillis in (maintenant - 14 * jourMs) until (maintenant - 7 * jourMs) }
+    fun ecart(actuel: Double, precedent: Double): String {
+        if (precedent <= 0.0) return if (actuel > 0) "(nouveau)" else ""
+        val pct = ((actuel - precedent) / precedent * 100).toInt()
+        return if (pct >= 0) "(+$pct % vs sem. préc.)" else "($pct % vs sem. préc.)"
+    }
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Cette semaine vs la précédente", style = MaterialTheme.typography.titleSmall)
+            Text("Séances : $nbCetteSemaine vs $nbSemainePrec", fontSize = 14.sp)
+            Text("Volume : ${"%.0f".format(volCetteSemaine)} kg vs ${"%.0f".format(volSemainePrec)} kg ${ecart(volCetteSemaine, volSemainePrec)}", fontSize = 14.sp)
+        }
+    }
+    Spacer(Modifier.height(12.dp))
+
+    // ---------- Heatmap 12 semaines (v4.0, conservée) ----------
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Régularité — 12 dernières semaines", style = MaterialTheme.typography.titleSmall)
+            for (semaine in 11 downTo 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    for (jour in 6 downTo 0) {
+                        val epoch = aujourdhuiEpoch - (semaine * 7 + jour)
+                        val nb = joursEpoch[epoch] ?: 0
+                        Box(
+                            Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
+                                .background(
+                                    when {
+                                        nb >= 2 -> AccentAplat
+                                        nb == 1 -> VertEnergie.copy(alpha = 0.45f)
+                                        else -> Surface2
+                                    }
+                                )
+                        )
+                    }
+                    Text(if (semaine == 0) "cette semaine" else "il y a $semaine sem.", fontSize = 11.sp, color = TexteDoux)
+                }
+            }
+        }
+    }
+}

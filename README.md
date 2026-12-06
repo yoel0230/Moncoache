@@ -1,1 +1,12 @@
-# Moncoache
+# MonCoach
+
+Application Android d'entraînement (Kotlin / Jetpack Compose), entièrement hors ligne.
+
+- Programmes personnalisés selon objectif, niveau et équipement (salle ou sans matériel)
+- Bibliothèque de 76 exercices avec animations (GIFs dans `app/src/main/assets/exercices/`)
+- Suivi des séries, répétitions et charges, minuteur de repos et par exercice
+- Profils multiples, dont un mode Junior (moins de 14 ans)
+- Moteur de progression : double progression, 1RM estimé (Epley), périodisation 4 semaines
+
+Package : `com.leoy.moncoach` — version 4.2.3 (versionCode 13).
+Polices embarquées : Space Grotesk et Inter (`app/src/main/res/font/`, crédits dans `app/src/main/assets/credits-polices.txt`).
