@@ -387,7 +387,7 @@ object Stats {
         val rec = records(hist)
         val scores = mutableMapOf<Groupe, Double>()
         for ((id, poids) in rec) {
-            val g = Bibliotheque.parId(id).groupe
+            val g = Bibliotheque.parIdOuNull(id)?.groupe ?: continue
             scores[g] = (scores[g] ?: 0.0) + poids
         }
         return scores

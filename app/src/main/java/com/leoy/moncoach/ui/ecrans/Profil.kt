@@ -204,7 +204,7 @@ fun EcranProfil(
                         Text("Exercices que tu ne veux plus voir", fontWeight = FontWeight.Bold, color = VertEnergie)
                         profil.exercicesExclus.forEach { exoId ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(Bibliotheque.parId(exoId).nom, fontSize = 14.sp)
+                                Text(Bibliotheque.nomOuInconnu(exoId), fontSize = 14.sp)
                                 OutlinedButton(onClick = { onRestaurerExclusion(exoId) }) { Text("Reproposer") }
                             }
                         }

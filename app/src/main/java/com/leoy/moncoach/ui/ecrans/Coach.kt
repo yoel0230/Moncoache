@@ -439,7 +439,7 @@ fun EcranCoach(
                         Spacer(Modifier.height(6.dp))
                         Text("Temps par exercice :", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                         etat.dureesExo.entries.forEach { (id, sec) ->
-                            Text("• ${Bibliotheque.parId(id).nom} : ${com.leoy.moncoach.data.Durees.format(sec)}", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+                            Text("• ${Bibliotheque.nomOuInconnu(id)} : ${com.leoy.moncoach.data.Durees.format(sec)}", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
                         }
                     }
                     // v4.0 : retour au calme — étirements ciblés sur les groupes du jour.

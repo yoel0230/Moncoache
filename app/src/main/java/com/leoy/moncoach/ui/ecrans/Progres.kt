@@ -208,7 +208,7 @@ fun EcranProgres(
             } else {
                 items(records.entries.sortedByDescending { it.value }.toList()) { (id, poids) ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text(Bibliotheque.parId(id).nom)
+                        Text(Bibliotheque.nomOuInconnu(id))
                         Text("${"%.1f".format(poids)} kg", fontWeight = FontWeight.Bold, color = OrangeAccent)
                     }
                 }
@@ -230,7 +230,7 @@ fun EcranProgres(
                         if (s.dureesParExercice.isNotEmpty()) {
                             Text(
                                 s.dureesParExercice.entries.joinToString(" · ") { (id, sec) ->
-                                    "${Bibliotheque.parId(id).nom} : ${Durees.format(sec)}"
+                                    "${Bibliotheque.nomOuInconnu(id)} : ${Durees.format(sec)}"
                                 },
                                 color = TexteDoux, fontSize = 11.sp
                             )
@@ -375,7 +375,7 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
                 // « 1RM estimé » en tertiaire à droite.
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        "${Bibliotheque.parId(choix).nom} · force estimée",
+                        "${Bibliotheque.nomOuInconnu(choix)} · force estimée",
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
                     )
                     Text("1RM estimé", color = TexteTertiaire, fontSize = 12.5.sp)
@@ -448,7 +448,7 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
     val seriesParGroupe = mutableMapOf<Groupe, Int>()
     historique.filter { it.dateMillis >= maintenant - 7 * jourMs }.forEach { seance ->
         seance.series.forEach { serie ->
-            val g = Bibliotheque.parId(serie.exerciceId).groupe
+            val g = Bibliotheque.parIdOuNull(serie.exerciceId)?.groupe ?: return@forEach
             seriesParGroupe[g] = (seriesParGroupe[g] ?: 0) + 1
         }
     }

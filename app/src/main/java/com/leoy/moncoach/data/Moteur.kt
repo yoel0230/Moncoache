@@ -103,7 +103,7 @@ object Moteur {
         if (hist.isEmpty()) return 0
         val ids = hist.flatMap { it.series }.map { it.exerciceId }.distinct()
         return ids.count { id ->
-            val e = Bibliotheque.parId(id)
+            val e = Bibliotheque.parIdOuNull(id) ?: return@count false
             if (e.aDuree) return@count false
             val f = fourchette(p, e.compose)
             val deux = deuxDernieresSeries(hist, id)

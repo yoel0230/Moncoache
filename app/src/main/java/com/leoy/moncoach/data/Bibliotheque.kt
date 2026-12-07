@@ -335,7 +335,19 @@ object Bibliotheque {
     )
 
     private val parId = exercices.associateBy { it.id }
+    /**
+     * Exercice du catalogue. Repli sur le premier exercice si l'id est inconnu :
+     * acceptable pour les ids générés par l'app (plans), JAMAIS pour un id relu
+     * depuis le stockage (historique, exclusions) — utiliser [parIdOuNull] ou
+     * [nomOuInconnu] dans ce cas, pour ne pas attribuer des données à un autre exercice.
+     */
     fun parId(id: String): Exercice = parId[id] ?: exercices.first()
+
+    /** Exercice du catalogue, ou null si l'id est inconnu (ex. exercice retiré dans une version ultérieure). */
+    fun parIdOuNull(id: String): Exercice? = parId[id]
+
+    /** Nom affichable d'un id relu du stockage : « Exercice retiré » plutôt que le nom d'un autre exercice. */
+    fun nomOuInconnu(id: String): String = parId[id]?.nom ?: "Exercice retiré"
     fun compatibles(e: Equipement): List<Exercice> = exercices.filter { it.compatible(e) }
     fun parGroupe(g: Groupe, e: Equipement): List<Exercice> = compatibles(e).filter { it.groupe == g }
 
