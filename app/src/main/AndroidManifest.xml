@@ -3,6 +3,8 @@
 
     <!-- Vibration pour la fin du minuteur de repos. Aucun réseau, aucun compte. -->
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- v4.4 : notification « Repos terminé » quand l'app n'est plus à l'écran (Android 13+ : demandée à l'exécution). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="true"
@@ -21,5 +23,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver android:name=".RepoTermineReceiver" android:exported="false" />
     </application>
 </manifest>

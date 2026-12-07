@@ -1,6 +1,10 @@
 package com.leoy.moncoach
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.animation.togetherWith
@@ -127,6 +131,20 @@ private enum class Onglet(val label: String, val icone: ImageVector) {
 }
 
 class MainActivity : ComponentActivity() {
+    // v4.4 : permission de notification (Android 13+), demandée UNE fois, au premier
+    // démarrage de séance — pour la notification « Repos terminé ».
+    private val demandeNotifications =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    private fun demanderNotificationsSiBesoin() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("moncoach", MODE_PRIVATE)
+        if (prefs.getBoolean("notif_demandee", false)) return
+        prefs.edit().putBoolean("notif_demandee", true).apply()
+        demandeNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val store = Store(this)
@@ -240,6 +258,9 @@ class MainActivity : ComponentActivity() {
                         // retiré…) : on l'oublie plutôt que de proposer une reprise qui échouerait.
                         val jourEnCours = enCours?.let { Programme.jourParNom(programme, it.nomJour) }
                         fun terminerEnCours() { store.effacerEnCours(p.id); enCours = null }
+                        androidx.compose.runtime.LaunchedEffect(seance != null) {
+                            if (seance != null) demanderNotificationsSiBesoin()
+                        }
 
                         Scaffold(
                             bottomBar = {
@@ -387,6 +408,10 @@ class MainActivity : ComponentActivity() {
                                                     onglet = Onglet.ACCUEIL
                                                 },
                                                 onInstantane = { snap -> store.sauverEnCours(p.id, snap) },
+                                                onAlarmeRepos = { fin, message ->
+                                                    if (fin == null) NotificationsRepos.annuler(this@MainActivity)
+                                                    else NotificationsRepos.programmer(this@MainActivity, fin, message)
+                                                },
                                                 onAutocollantsMaj = { nouvelle ->
                                                     autocollants = nouvelle
                                                     store.sauverAutocollants(p.id, nouvelle)
