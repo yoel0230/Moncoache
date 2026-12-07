@@ -203,7 +203,8 @@ class RegistreProfils(private val e: Entrepot) {
     }
 
     // ---- Séance en cours (v4.3) : instantané pour reprendre après un arrêt du processus ----
-    // Format : début|majMillis|nomJour|indexExo|indexSerie|séries|durées|ressentis|remplacements
+    // Format : début|majMillis|nomJour|indexExo|indexSerie|séries|durées|ressentis|remplacements|ajouts
+    // (le champ « ajouts » est absent des instantanés v4.3 : liste vide par défaut)
     // (séries / durées / ressentis comme dans seanceEnLigne ; remplacements « index=exerciceId »).
     private fun enCoursEnLigne(s: SeanceEnCours): String {
         val series = s.logs.joinToString(",") { "${it.exerciceId};${it.reps};${it.poidsKg}" }
@@ -212,7 +213,7 @@ class RegistreProfils(private val e: Entrepot) {
         val remplacements = s.remplacements.entries.joinToString(",") { "${it.key}=${it.value}" }
         return listOf(
             s.debutMillis, s.majMillis, esc(s.nomJour), s.indexExo, s.indexSerie,
-            series, durees, ressentis, remplacements
+            series, durees, ressentis, remplacements, s.ajouts.joinToString(",")
         ).joinToString("|")
     }
 
@@ -237,7 +238,8 @@ class RegistreProfils(private val e: Entrepot) {
             logs = logs,
             dureesExo = paires(c.getOrNull(6)).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
             ressentis = paires(c.getOrNull(7)).toMap(),
-            remplacements = paires(c.getOrNull(8)).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+            remplacements = paires(c.getOrNull(8)).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap(),
+            ajouts = c.getOrNull(9)?.split(",")?.filter { it.isNotBlank() } ?: emptyList()
         )
     } catch (ex: Exception) { null }
 

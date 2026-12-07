@@ -219,7 +219,9 @@ data class SeanceEnCours(
     val logs: List<SerieFaite>,
     val dureesExo: Map<String, Int> = emptyMap(),
     val ressentis: Map<String, String> = emptyMap(),
-    val remplacements: Map<Int, String> = emptyMap()
+    val remplacements: Map<Int, String> = emptyMap(),
+    // v4.4 : exercices AJOUTÉS en cours de séance (ids, dans l'ordre, après le plan d'origine).
+    val ajouts: List<String> = emptyList()
 )
 
 data class SeanceFaite(

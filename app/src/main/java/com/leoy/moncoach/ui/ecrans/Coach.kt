@@ -91,6 +91,8 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
     var reposRestant by mutableStateOf<Int?>(null)
     var reposTotal by mutableStateOf(60)
     var montreRemplacement by mutableStateOf(false)
+    // v4.4 : liste « Ajouter un exercice » ouverte (séance libre, fin de séance, ou en cours de route).
+    var montreAjout by mutableStateOf(false)
     // v3.1 : temps passé sur chaque exercice (secondes du chrono), pour le résumé de fin.
     val dureesExo = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     // v4.0 : ressenti par exercice (« DUR » / « OK » / « FACILE »), saisi dans le
@@ -116,6 +118,25 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
     val seriesFaites: Int get() = logs.size
     fun planActuel(): ExercicePlan = plans[indexExo]
 
+    /**
+     * v4.4 — Ajoute un exercice À LA FIN de la séance. Si la séance était terminée (écran
+     * de fin) ou vide (séance libre), on enchaîne directement sur le nouvel exercice.
+     */
+    fun ajouterExercice(plan: ExercicePlan) {
+        val etaitFini = indexExo >= plans.size
+        plans.add(plan)
+        montreAjout = false
+        montreRemplacement = false
+        if (etaitFini) {
+            indexExo = plans.size - 1
+            indexSerie = 0
+            reps = plan.repsCible
+            poids = plan.chargeSuggereeKg ?: 0.0
+            reposRestant = null
+            finExerciceIndex = null
+        }
+    }
+
     /** v4.3 : instantané sérialisable de l'état (voir [SeanceEnCours]). */
     fun instantane(maintenantMillis: Long = System.currentTimeMillis()): SeanceEnCours = SeanceEnCours(
         nomJour = nomJour,
@@ -128,7 +149,8 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
         ressentis = ressentis.toMap(),
         remplacements = plans.mapIndexedNotNull { i, p ->
             if (i < idsInitiaux.size && p.exerciceId != idsInitiaux[i]) i to p.exerciceId else null
-        }.toMap()
+        }.toMap(),
+        ajouts = plans.drop(idsInitiaux.size).map { it.exerciceId }
     )
 
     companion object {
@@ -139,13 +161,21 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
          * Le temps passé hors de l'app n'est pas compté : le début est recalé pour
          * que la durée écoulée reste celle de la dernière sauvegarde.
          */
-        fun restaurer(jour: JourProgramme, snap: SeanceEnCours, profil: Profil, maintenantMillis: Long = System.currentTimeMillis()): EtatSeance? {
-            if (snap.indexExo < 0 || snap.indexExo > jour.exercices.size) return null
+        fun restaurer(
+            jour: JourProgramme, snap: SeanceEnCours, profil: Profil,
+            maintenantMillis: Long = System.currentTimeMillis(),
+            historique: List<SeanceFaite> = emptyList()
+        ): EtatSeance? {
+            if (snap.indexExo < 0 || snap.indexExo > jour.exercices.size + snap.ajouts.size) return null
+            if (snap.ajouts.any { id -> Bibliotheque.exercices.none { it.id == id } }) return null
             if (snap.remplacements.any { (i, id) -> i !in jour.exercices.indices || Bibliotheque.exercices.none { it.id == id } }) return null
             val ecoule = (snap.majMillis - snap.debutMillis).coerceAtLeast(0L)
             val etat = EtatSeance(jour, debutMillis = maintenantMillis - ecoule)
             snap.remplacements.forEach { (i, id) ->
                 etat.plans[i] = planRemplace(etat.plans[i], Bibliotheque.parId(id), profil)
+            }
+            snap.ajouts.forEach { id ->
+                etat.plans.add(com.leoy.moncoach.data.Programme.planAjout(Bibliotheque.parId(id), profil, historique))
             }
             etat.logs.addAll(snap.logs)
             etat.dureesExo.putAll(snap.dureesExo)
@@ -289,6 +319,10 @@ fun EcranCoach(
     ) {
         if (etat.logs.isNotEmpty()) onInstantane(etat.instantane())
     }
+    // v4.4 : exercice choisi dans la liste « Ajouter » (séance libre ou ajout en cours de route).
+    val choisirExerciceAjoute: (com.leoy.moncoach.data.Exercice) -> Unit = { e ->
+        etat.ajouterExercice(com.leoy.moncoach.data.Programme.planAjout(e, profil, historique))
+    }
     // v4.3 : le X ne quitte plus d'un seul tap quand des séries sont déjà faites.
     var confirmerSortie by remember { mutableStateOf(false) }
     if (confirmerSortie) {
@@ -332,7 +366,8 @@ fun EcranCoach(
             }
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "${etat.nomJour} · exercice ${minOf(etat.indexExo + 1, etat.plans.size)} sur ${etat.plans.size}",
+                    if (etat.plans.isEmpty()) etat.nomJour
+                    else "${etat.nomJour} · exercice ${minOf(etat.indexExo + 1, etat.plans.size)} sur ${etat.plans.size}",
                     color = TexteDoux, fontSize = 13.sp, maxLines = 1, softWrap = false
                 )
                 Text(
@@ -423,7 +458,18 @@ fun EcranCoach(
         // exercice (voir plus bas), pour coller à la maquette (nom de
         // l'exercice juste sous les segments de progression).
 
-        if (etat.indexExo >= etat.plans.size) {
+        if (etat.plans.isEmpty()) {
+            // ---- v4.4 : séance libre, aucun exercice choisi pour l'instant ----
+            CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp)) {
+                    Text("Séance libre", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(2.dp))
+                    Text("Choisis ton premier exercice, tu pourras en ajouter d'autres ensuite.", color = TexteDoux, fontSize = 13.sp)
+                    Spacer(Modifier.height(12.dp))
+                    SelecteurExercice(profil, equipement, emptySet(), choisirExerciceAjoute)
+                }
+            }
+        } else if (etat.indexExo >= etat.plans.size) {
             // ---- Fin de séance ----
             val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt()
             val volume = etat.logs.sumOf { it.reps * it.poidsKg }
@@ -466,6 +512,16 @@ fun EcranCoach(
                         }
                     }
                 }
+            }
+            Spacer(Modifier.height(12.dp))
+            BoutonSecondaire(
+                texte = if (etat.montreAjout) "Fermer la liste" else "+ Ajouter un exercice",
+                onClick = { etat.montreAjout = !etat.montreAjout },
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (etat.montreAjout) {
+                Spacer(Modifier.height(10.dp))
+                SelecteurExercice(profil, equipement, etat.plans.map { it.exerciceId }.toSet(), choisirExerciceAjoute)
             }
             Spacer(Modifier.height(16.dp))
             BoutonDegrade(
@@ -916,6 +972,17 @@ fun EcranCoach(
                     ) { Text(alt.nom + if (alt.id == exo.remplacementId) " (suggéré)" else "") }
                 }
                 if (ordonnes.isEmpty()) Text("Aucun autre exercice compatible pour ce groupe.", color = TexteDoux)
+                // v4.4 : ajouter un exercice À LA FIN de la séance, sans toucher à l'exercice en cours.
+                Spacer(Modifier.height(10.dp))
+                BoutonSecondaire(
+                    texte = if (etat.montreAjout) "Fermer la liste" else "+ Ajouter un exercice à la séance",
+                    onClick = { etat.montreAjout = !etat.montreAjout },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                if (etat.montreAjout) {
+                    Spacer(Modifier.height(10.dp))
+                    SelecteurExercice(profil, equipement, etat.plans.map { it.exerciceId }.toSet(), choisirExerciceAjoute)
+                }
             }
             } // fin du else « pas en fin d'exercice » (v4.1)
         }
