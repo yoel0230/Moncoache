@@ -35,7 +35,7 @@ object SauvegardeJson {
 
         return buildString {
             append("{\n")
-            append("  \"version\": 6,\n")
+            append("  \"version\": 7,\n")
             append("  \"actifId\": ").append(if (actifId != null) escJson(actifId) else "null").append(",\n")
             append("  \"coachVocal\": ").append(vocal).append(",\n")
             append("  \"profils\": [\n")
@@ -43,6 +43,8 @@ object SauvegardeJson {
                 val hist = registre.historique(p.id)
                 val stickers = registre.autocollants(p.id)
                 val pesees = registre.pesees(p.id)
+                val routines = registre.routinesFavorites(p.id)
+                val prevention = registre.intentionPrevention(p.id)
                 append("    {\n")
                 append("      \"id\": ").append(escJson(p.id)).append(",\n")
                 append("      \"prenom\": ").append(escJson(p.prenom)).append(",\n")
@@ -90,6 +92,14 @@ object SauvegardeJson {
                     if (idxW < pesees.lastIndex) append(",")
                     append("\n")
                 }
+                append("      ],\n")
+                append("      \"intentionPrevention\": ").append(if (prevention != null) escJson(prevention) else "null").append(",\n")
+                append("      \"routinesFavorites\": [\n")
+                routines.forEachIndexed { idxR, r ->
+                    append("        {\"id\":${escJson(r.id)},\"nom\":${escJson(r.nom)},\"exerciceIds\":${r.exerciceIds.joinToString(",", "[", "]") { escJson(it) }}}")
+                    if (idxR < routines.lastIndex) append(",")
+                    append("\n")
+                }
                 append("      ]\n")
                 append("    }")
                 if (idxP < profils.lastIndex) append(",")
@@ -103,7 +113,7 @@ object SauvegardeJson {
     fun importer(registre: RegistreProfils, json: String): Result<Int> = runCatching {
         val root = ParseurJson(json).parseObject()
         val version = (root["version"] as? Number)?.toInt() ?: error("Champ 'version' manquant")
-        require(version in 1..6) { "Version de sauvegarde non supportée : $version" }
+        require(version in 1..7) { "Version de sauvegarde non supportée : $version" }
 
         @Suppress("UNCHECKED_CAST")
         val profilsRaw = root["profils"] as? List<Map<String, Any?>> ?: error("Liste 'profils' invalide")
@@ -199,6 +209,21 @@ object SauvegardeJson {
                 Pesee(d, kg)
             }
             registre.sauverPesees(sauve.id, pesees)
+
+            val prev = pMap["intentionPrevention"] as? String
+            registre.definirIntentionPrevention(sauve.id, prev)
+
+            @Suppress("UNCHECKED_CAST")
+            val routinesRaw = pMap["routinesFavorites"] as? List<Map<String, Any?>> ?: emptyList()
+            val routines = routinesRaw.mapNotNull { rMap ->
+                val rid = (rMap["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val rnom = (rMap["nom"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                @Suppress("UNCHECKED_CAST")
+                val eids = (rMap["exerciceIds"] as? List<Any?>)?.mapNotNull { it as? String }
+                    ?.filter { Bibliotheque.parIdOuNull(it) != null }.orEmpty()
+                if (eids.isEmpty()) null else RoutineFavorite(rid, rnom, eids)
+            }
+            registre.sauverRoutinesFavorites(sauve.id, routines)
             importes++
         }
 

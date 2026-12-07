@@ -2,6 +2,7 @@ package com.leoy.moncoach.ui
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -285,7 +286,10 @@ fun MonCoachTheme(content: @Composable () -> Unit) {
     val sombre = isSystemInDarkTheme()
     themeSombreActuel = sombre
     val palette = if (sombre) PaletteSombre else PaletteClaire
-    CompositionLocalProvider(LocalPaletteMonCoach provides palette) {
+    CompositionLocalProvider(
+        LocalPaletteMonCoach provides palette,
+        LocalContentColor provides palette.textePrincipal
+    ) {
         MaterialTheme(
             colorScheme = if (sombre) SchemeSombre else SchemeClair,
             typography = TypographieMonCoach,

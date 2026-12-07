@@ -20,11 +20,11 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -45,10 +45,12 @@ import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Moteur
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.RoutineFavorite
 import com.leoy.moncoach.data.SeanceFaite
 
 /**
- * Constructeur rapide de « Séance Libre » (1 à 8 exercices compatibles et sûrs).
+ * Constructeur rapide de « Séance Libre » v7.0 :
+ * recherche instantanée, couverture musculaire en direct et Routines Favorites réutilisables.
  */
 @Composable
 fun EcranSeanceLibre(
@@ -56,43 +58,140 @@ fun EcranSeanceLibre(
     equipementJour: Equipement,
     historique: List<SeanceFaite>,
     onLancer: (JourProgramme) -> Unit,
-    onFermer: () -> Unit
+    onFermer: () -> Unit,
+    routinesFavorites: List<RoutineFavorite> = emptyList(),
+    onSauverRoutine: (String, List<String>) -> Unit = { _, _ -> },
+    onSupprimerRoutine: (String) -> Unit = {}
 ) {
     BackHandler { onFermer() }
     val palette = MonCoachPalette
+    var recherche by remember { mutableStateOf("") }
     var groupeFiltre by remember { mutableStateOf<Groupe?>(null) }
     val selection = remember { mutableStateListOf<Exercice>() }
+    var dialogueRoutine by remember { mutableStateOf(false) }
+
     val disponibles = remember(profil.id, equipementJour) {
         Bibliotheque.disponiblesPour(profil, equipementJour)
     }
-    val affiches = disponibles.filter { groupeFiltre == null || it.groupe == groupeFiltre }
+    val affiches = disponibles.filter { exo ->
+        (groupeFiltre == null || exo.groupe == groupeFiltre) &&
+            (recherche.isBlank() || exo.nom.contains(recherche, ignoreCase = true))
+    }
+
+    fun construireJour(nom: String, exercices: List<Exercice>): JourProgramme {
+        val plans = exercices.map { exo ->
+            val base = Programme.planPour(exo, profil)
+            if (historique.isEmpty()) base else Moteur.appliquer(base, profil, historique)
+        }
+        return JourProgramme(nom, plans)
+    }
+
+    if (dialogueRoutine) {
+        var nomRoutine by remember {
+            val groupes = selection.map { it.groupe.label }.distinct().take(2).joinToString(" & ")
+            mutableStateOf(if (groupes.isNotBlank()) "Routine $groupes" else "Ma routine")
+        }
+        AlertDialog(
+            onDismissRequest = { dialogueRoutine = false },
+            title = { Text("Épingler en routine favorite") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Retrouve cette séance personnalisée (${selection.size} exercices) en un toucher sur l'Accueil et ici.",
+                        color = palette.texteDoux,
+                        fontSize = 13.sp
+                    )
+                    OutlinedTextField(
+                        value = nomRoutine,
+                        onValueChange = { nomRoutine = it.take(30) },
+                        label = { Text("Nom de la routine") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (selection.isNotEmpty()) {
+                        onSauverRoutine(nomRoutine.trim().ifBlank { "Ma routine" }, selection.map { it.id })
+                    }
+                    dialogueRoutine = false
+                }) { Text("Épingler") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogueRoutine = false }) { Text("Annuler") }
+            }
+        )
+    }
 
     Column(
         Modifier.fillMaxSize().background(palette.fond).systemBarsPadding().padding(16.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Séance libre", style = MaterialTheme.typography.headlineLarge)
-                Text("Choisis 1 à 8 exercices (${selection.size}/8)", color = palette.texteDoux, fontSize = 13.sp)
-            }
-            OutlinedButton(onClick = onFermer) { Text("Annuler") }
-        }
-        Spacer(Modifier.height(10.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item {
-                FilterChip(
-                    selected = groupeFiltre == null,
-                    onClick = { groupeFiltre = null },
-                    label = { Text("Tous") },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent)
+                Text("Séance libre", style = MaterialTheme.typography.headlineLarge, color = palette.textePrincipal)
+                val musclesCouverts = selection.map { it.groupe.label }.distinct()
+                Text(
+                    if (musclesCouverts.isEmpty()) "Choisis 1 à 8 exercices (${selection.size}/8)"
+                    else "${selection.size}/8 · ${musclesCouverts.joinToString(", ")}",
+                    color = if (musclesCouverts.isEmpty()) palette.texteDoux else palette.vertEnergie,
+                    fontSize = 13.sp,
+                    fontWeight = if (musclesCouverts.isEmpty()) FontWeight.Normal else FontWeight.SemiBold
                 )
             }
+            PuceFiltreMonCoach(texte = "Fermer", selectionne = false, onClick = onFermer)
+        }
+
+        if (routinesFavorites.isNotEmpty()) {
+            Spacer(Modifier.height(10.dp))
+            Text("TES ROUTINES FAVORITES", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+            Spacer(Modifier.height(6.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(routinesFavorites, key = { it.id }) { r ->
+                    Row(
+                        Modifier.clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface2)
+                            .border(1.dp, palette.bordureFine, RoundedCornerShape(12.dp))
+                            .clickable {
+                                val exos = r.exerciceIds.mapNotNull { Bibliotheque.parIdOuNull(it) }
+                                    .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
+                                if (exos.isNotEmpty()) onLancer(construireJour(r.nom, exos))
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("▶ ${r.nom} (${r.exerciceIds.size})", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        Text(
+                            "×",
+                            color = palette.texteTertiaire,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 15.sp,
+                            modifier = Modifier.clickable { onSupprimerRoutine(r.id) }.padding(horizontal = 2.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
+        OutlinedTextField(
+            value = recherche,
+            onValueChange = { recherche = it },
+            placeholder = { Text("Rechercher un mouvement…", fontSize = 13.5.sp) },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            item {
+                PuceFiltreMonCoach(texte = "Tous", selectionne = groupeFiltre == null, onClick = { groupeFiltre = null })
+            }
             items(Groupe.values().toList()) { g ->
-                FilterChip(
-                    selected = groupeFiltre == g,
-                    onClick = { groupeFiltre = if (groupeFiltre == g) null else g },
-                    label = { Text(g.label) },
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent)
+                PuceFiltreMonCoach(
+                    texte = g.label,
+                    selectionne = groupeFiltre == g,
+                    onClick = { groupeFiltre = if (groupeFiltre == g) null else g }
                 )
             }
         }
@@ -119,7 +218,11 @@ fun EcranSeanceLibre(
                         Box(Modifier.size(56.dp)) { GifExercice(exo, compact = true) }
                         Column(Modifier.weight(1f)) {
                             Text(exo.nom, fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.textePrincipal)
-                            Text(exo.groupe.label, color = palette.texteDoux, fontSize = 12.sp)
+                            Text(
+                                "${exo.groupe.label} · " + if (exo.compose) "Composé" else "Isolation",
+                                color = palette.texteDoux,
+                                fontSize = 12.sp
+                            )
                         }
                         Box(
                             Modifier.size(30.dp).clip(CircleShape)
@@ -139,20 +242,25 @@ fun EcranSeanceLibre(
             }
         }
         Spacer(Modifier.height(10.dp))
-        BoutonPrincipal(
-            texte = if (selection.isEmpty()) "Sélectionne au moins 1 exercice"
-            else "Lancer (${selection.size} exercice${if (selection.size > 1) "s" else ""})",
-            onClick = {
-                if (selection.isNotEmpty()) {
-                    val plans = selection.map { exo ->
-                        val base = Programme.planPour(exo, profil)
-                        if (historique.isEmpty()) base else Moteur.appliquer(base, profil, historique)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (selection.isNotEmpty()) {
+                BoutonSecondaire(
+                    texte = "★ Épingler",
+                    onClick = { dialogueRoutine = true },
+                    hauteur = 56.dp
+                )
+            }
+            BoutonPrincipal(
+                texte = if (selection.isEmpty()) "Sélectionne au moins 1 exercice"
+                else "Lancer (${selection.size} exercice${if (selection.size > 1) "s" else ""})",
+                onClick = {
+                    if (selection.isNotEmpty()) {
+                        onLancer(construireJour("Séance libre", selection.toList()))
                     }
-                    onLancer(JourProgramme("Séance libre", plans))
-                }
-            },
-            modifier = Modifier.fillMaxWidth(),
-            hauteur = 58.dp
-        )
+                },
+                modifier = Modifier.weight(1f),
+                hauteur = 56.dp
+            )
+        }
     }
 }

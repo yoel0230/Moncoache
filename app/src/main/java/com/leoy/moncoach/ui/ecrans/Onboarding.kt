@@ -23,10 +23,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -251,66 +249,93 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
                         }
                     }
                     item {
-                        Text("Niveau d'expérience", fontWeight = FontWeight.Bold)
+                        Text("Niveau d'expérience", fontWeight = FontWeight.Bold, color = palette.textePrincipal)
                         Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(Niveau.values().toList()) { n ->
-                                FilterChip(selected = niveau == n, onClick = { niveau = n }, label = { Text(n.label) })
+                                PuceFiltreMonCoach(texte = n.label, selectionne = niveau == n, onClick = { niveau = n })
                             }
                         }
                     }
                 }
                 2 -> {
                     item {
-                        Text("Lieu & équipements", style = MaterialTheme.typography.titleLarge)
+                        Text("Lieu & équipements", style = MaterialTheme.typography.titleLarge, color = palette.textePrincipal)
                         Text("Tu pourras toujours basculer en mode « Sans matériel » pour une seule journée depuis l'Accueil.", color = palette.texteDoux, fontSize = 13.5.sp)
                     }
                     item {
-                        Text("Lieu habituel", fontWeight = FontWeight.Bold)
+                        Text("Lieu habituel", fontWeight = FontWeight.Bold, color = palette.textePrincipal)
                         Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items(Equipement.values().toList()) { e ->
-                                FilterChip(selected = equipement == e, onClick = { equipement = e }, label = { Text(e.label) })
+                                PuceFiltreMonCoach(texte = e.label, selectionne = equipement == e, onClick = { equipement = e })
                             }
                         }
                     }
                     item {
-                        Text("Équipements en plus — à la maison", fontWeight = FontWeight.Bold)
+                        Text("Équipements en plus — à la maison", fontWeight = FontWeight.Bold, color = palette.textePrincipal)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = veloMaison, onCheckedChange = { veloMaison = it })
                             Icon(IconeVelo, contentDescription = null, tint = palette.bleuInfo, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Vélo stationnaire")
+                            Text("Vélo stationnaire", color = palette.textePrincipal)
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(checked = barreMaison, onCheckedChange = { barreMaison = it })
                             Icon(IconeBarreFixe, contentDescription = null, tint = palette.vertEnergie, modifier = Modifier.size(22.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Barre fixe (tractions)")
+                            Text("Barre fixe (tractions)", color = palette.textePrincipal)
                         }
                     }
                     item {
-                        Text("Jours d'entraînement par semaine", fontWeight = FontWeight.Bold)
+                        Text("Jours d'entraînement par semaine", fontWeight = FontWeight.Bold, color = palette.textePrincipal)
                         Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             items((2..5).toList()) { j ->
-                                FilterChip(selected = jours == j, onClick = { jours = j }, label = { Text("$j jours") })
+                                PuceFiltreMonCoach(texte = "$j jours", selectionne = jours == j, onClick = { jours = j })
                             }
                         }
                     }
                 }
                 else -> {
                     item {
-                        Text("Ton Coach-Mentor & aperçu", style = MaterialTheme.typography.titleLarge)
+                        Text("Ton Coach-Mentor & aperçu", style = MaterialTheme.typography.titleLarge, color = palette.textePrincipal)
                         Text("Choisis la voix de ton mentor, puis vérifie ta semaine type.", color = palette.texteDoux, fontSize = 13.5.sp)
                     }
                     item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(StyleMentor.values().toList()) { s ->
-                                FilterChip(selected = styleMentor == s, onClick = { styleMentor = s }, label = { Text(s.label) })
+                        if (estJuniorSaisi) {
+                            CarteMonCoach(modifier = Modifier.fillMaxWidth(), couleur = palette.surface2) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Text("Capitaine Junior activé", fontWeight = FontWeight.Bold, color = palette.orangeAccent, fontSize = 14.5.sp)
+                                    Text(
+                                        "Pour les moins de 14 ans, le Capitaine Explorateur guide automatiquement chaque séance : technique ludique, zéro barre lourde et supervision adulte.",
+                                        color = palette.texteDoux, fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StyleMentor.values().filter { it != StyleMentor.EXPLORATEUR }.forEach { s ->
+                                    val sel = styleMentor == s
+                                    CarteMonCoach(
+                                        modifier = Modifier.fillMaxWidth().clickable { styleMentor = s },
+                                        couleur = if (sel) palette.vertEnergie.copy(alpha = 0.14f) else palette.surface
+                                    ) {
+                                        Row(
+                                            Modifier.padding(12.dp),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(s.label, fontWeight = FontWeight.Bold, color = if (sel) palette.vertEnergie else palette.textePrincipal)
+                                                Text(s.description, color = palette.texteDoux, fontSize = 12.sp)
+                                            }
+                                            if (sel) Pastille("Actif", couleur = palette.vertEnergie)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        Text(styleMentor.description, color = palette.texteDoux, fontSize = 12.5.sp)
                     }
                     item {
                         val apercuProg = remember(objectif, niveau, equipement, jours, ageSaisi, poidsSaisi, veloMaison, barreMaison) {
@@ -320,7 +345,7 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("APERÇU DE TON PROGRAMME ($jours JOURS)", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.sp)
                                 apercuProg.forEach { j ->
-                                    Text("• ${j.nom} (${j.exercices.size} exercices)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp)
+                                    Text("• ${j.nom} (${j.exercices.size} exercices)", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = palette.textePrincipal)
                                 }
                             }
                         }
@@ -374,7 +399,7 @@ fun EcranCompletion(profil: Profil, onValider: (Int, Double) -> Unit) {
     var poidsTxt by remember { mutableStateOf("") }
     var erreur by remember { mutableStateOf<String?>(null) }
     Column(
-        modifier = Modifier.fillMaxSize().systemBarsPadding().padding(16.dp),
+        modifier = Modifier.fillMaxSize().background(Fond).systemBarsPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text("Encore deux infos", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = VertEnergie)

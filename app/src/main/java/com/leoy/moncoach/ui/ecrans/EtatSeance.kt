@@ -58,6 +58,24 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
         )
     }
 
+    /**
+     * v7.0 : « Poste occupé » — permute l'exercice en cours avec l'exercice suivant
+     * (lorsqu'aucune série de l'exercice courant n'a encore été faite) pour enchaîner
+     * sans perdre le mouvement initial.
+     */
+    fun permuterAvecSuivant(): Boolean {
+        if (indexSerie > 0 || indexExo + 1 >= plans.size) return false
+        val courant = plans[indexExo]
+        val suivant = plans[indexExo + 1]
+        plans[indexExo] = suivant
+        plans[indexExo + 1] = courant
+        supersetPaire = null
+        reps = suivant.repsCible
+        poids = suivant.chargeSuggereeKg ?: 0.0
+        reposTotal = suivant.reposSec
+        return true
+    }
+
     /** v4.3 : instantané sérialisable de l'état (voir [SeanceEnCours]). */
     fun instantane(maintenantMillis: Long = System.currentTimeMillis()): SeanceEnCours = SeanceEnCours(
         nomJour = nomJour,

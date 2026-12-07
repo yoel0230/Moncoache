@@ -16,6 +16,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,9 +32,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -115,6 +118,7 @@ private fun TexteValeurPave(texte: String) {
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EcranCoach(
     etat: EtatSeance,
@@ -282,17 +286,22 @@ fun EcranCoach(
             // ---- Barre du haut fixe ----
             Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Box(
-                        Modifier.size(44.dp).clip(CircleShape).background(palette.surface2)
-                            .border(1.dp, palette.bordureFine, CircleShape)
-                            .clickable { if (etat.logs.isEmpty()) onAbandon() else confirmerSortie = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Filled.Close, contentDescription = "Fermer la séance", tint = palette.textePrincipal, modifier = Modifier.size(20.dp))
+                    if (etat.indexExo < etat.plans.size) {
+                        Box(
+                            Modifier.size(44.dp).clip(CircleShape).background(palette.surface2)
+                                .border(1.dp, palette.bordureFine, CircleShape)
+                                .clickable { if (etat.logs.isEmpty()) onAbandon() else confirmerSortie = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.Close, contentDescription = "Fermer la séance", tint = palette.textePrincipal, modifier = Modifier.size(20.dp))
+                        }
+                    } else {
+                        Spacer(Modifier.size(44.dp))
                     }
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                         Text(
-                            "${etat.nomJour} · exercice ${minOf(etat.indexExo + 1, etat.plans.size)} sur ${etat.plans.size}",
+                            if (etat.indexExo >= etat.plans.size) "${etat.nomJour} · bilan final"
+                            else "${etat.nomJour} · exercice ${minOf(etat.indexExo + 1, etat.plans.size)} sur ${etat.plans.size}",
                             color = palette.texteDoux, fontSize = 12.5.sp, maxLines = 1, softWrap = false
                         )
                         Text(
@@ -484,6 +493,7 @@ fun EcranCoach(
                     }
 
                     if (enFinExercice) {
+                        val prochainNom = etat.plans.getOrNull(etat.indexExo + 1)?.let { Bibliotheque.parId(it.exerciceId).nom }
                         EcranFinExercice(
                             etat = etat,
                             plan = plan,
@@ -491,6 +501,7 @@ fun EcranCoach(
                             profil = profil,
                             historique = historique,
                             dernierExercice = etat.indexExo + 1 >= etat.plans.size,
+                            nomExerciceSuivant = prochainNom,
                             onSuivant = {
                                 etat.finExerciceIndex = null
                                 avancerApresExercice()
@@ -707,17 +718,38 @@ fun EcranCoach(
                                         }
                                         Spacer(Modifier.height(6.dp))
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            OutlinedButton(onClick = { dureeEnCours = !dureeEnCours }) {
-                                                Text(if (dureeEnCours) "Pause" else "Reprendre")
-                                            }
-                                            OutlinedButton(onClick = { restantDuree = cible; dureeAlertee = false; dureeEnCours = true }) {
-                                                Text("Réinitialiser")
-                                            }
+                                            PuceFiltreMonCoach(
+                                                texte = if (dureeEnCours) "Pause" else "Reprendre",
+                                                selectionne = !dureeEnCours,
+                                                onClick = { dureeEnCours = !dureeEnCours }
+                                            )
+                                            PuceFiltreMonCoach(
+                                                texte = "Réinitialiser",
+                                                selectionne = false,
+                                                onClick = { restantDuree = cible; dureeAlertee = false; dureeEnCours = true }
+                                            )
                                         }
                                     }
                                 }
                             }
                             Spacer(Modifier.height(10.dp))
+                        }
+
+                        // v7.0 : Mémoire Épisodique hors-ligne en début d'exercice
+                        if (etat.indexSerie == 0) {
+                            val memoire = remember(exo.id, profil.id, historique.size) {
+                                Mentor.memoireEpisodique(exo, profil, historique)
+                            }
+                            if (memoire != null) {
+                                Box(
+                                    Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(palette.vertEnergie.copy(alpha = 0.12f))
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Text(memoire, color = palette.vertEnergie, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                }
+                            }
                         }
 
                         // Pavés OBJECTIF / DERNIÈRE FOIS (bug `asReversed` corrigé via `sortedByDescending`)
@@ -804,30 +836,29 @@ fun EcranCoach(
                             )
                         }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (0 until plan.series).chunked(3).forEach { rangee ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rangee.forEach { i ->
-                                        val faite = i < etat.indexSerie
-                                        val pairI = if (faite) logsExoIndexed.getOrNull(baseLogs + i) else null
-                                        val logI = pairI?.second
-                                        PastilleSerieTexte(
-                                            texte = when {
-                                                faite && logI != null && logI.poidsKg > 0 -> "S${i + 1} · ${fmtKg(logI.poidsKg)} × ${logI.reps}"
-                                                faite && logI != null -> "S${i + 1} · ${logI.reps} reps"
-                                                faite -> "S${i + 1}"
-                                                i == etat.indexSerie -> "S${i + 1} en cours"
-                                                else -> "S${i + 1}"
-                                            },
-                                            etatPastille = when {
-                                                faite -> 0
-                                                i == etat.indexSerie -> 1
-                                                else -> 2
-                                            },
-                                            onClick = if (pairI != null) ({ indexLogEditer = pairI.first }) else null
-                                        )
-                                    }
-                                }
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            (0 until plan.series).forEach { i ->
+                                val faite = i < etat.indexSerie
+                                val pairI = if (faite) logsExoIndexed.getOrNull(baseLogs + i) else null
+                                val logI = pairI?.second
+                                PastilleSerieTexte(
+                                    texte = when {
+                                        faite && logI != null && logI.poidsKg > 0 -> "S${i + 1} · ${fmtKg(logI.poidsKg)} × ${logI.reps}"
+                                        faite && logI != null -> "S${i + 1} · ${logI.reps} reps"
+                                        faite -> "S${i + 1}"
+                                        i == etat.indexSerie -> "S${i + 1} en cours"
+                                        else -> "S${i + 1}"
+                                    },
+                                    etatPastille = when {
+                                        faite -> 0
+                                        i == etat.indexSerie -> 1
+                                        else -> 2
+                                    },
+                                    onClick = if (pairI != null) ({ indexLogEditer = pairI.first }) else null
+                                )
                             }
                         }
 
@@ -888,72 +919,34 @@ fun EcranCoach(
                                     )
                                 }
                             }
-                        }
 
-                        // Panneau Remplacer / Ajouter + / Superset A1-A2
-                        if (etat.montreRemplacement) {
-                            Spacer(Modifier.height(12.dp))
-                            var modeAdapte by remember { mutableStateOf(0) } // 0 = Remplacer, 1 = Ajouter +, 2 = Superset
-                            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    BarreSegmentee(
-                                        options = listOf("Remplacer", "Ajouter +", "Superset"),
-                                        selection = modeAdapte,
-                                        onChoisir = { modeAdapte = it },
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                    when (modeAdapte) {
-                                        0 -> {
-                                            val suggeres = Bibliotheque.parGroupeDisponibles(exo.groupe, profil, equipement)
-                                                .filter { it.id != exo.id && etat.plans.none { p -> p.exerciceId == it.id } }
-                                                .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
-                                                .sortedByDescending { it.id == exo.remplacementId }
-                                            suggeres.forEach { alt ->
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        etat.plans[etat.indexExo] = planRemplace(plan, alt, profil)
-                                                        etat.poids = Conseils.chargeSuggeree(alt, profil) ?: 0.0
-                                                        etat.montreRemplacement = false
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) { Text(alt.nom + if (alt.id == exo.remplacementId) " (suggéré)" else "") }
-                                            }
-                                            if (suggeres.isEmpty()) Text("Aucun autre exercice compatible pour ce groupe.", color = palette.texteDoux, fontSize = 13.sp)
-                                        }
-                                        1 -> {
-                                            val bonus = Bibliotheque.disponiblesPour(profil, equipement)
-                                                .filter { etat.plans.none { p -> p.exerciceId == it.id } }
-                                                .take(8)
-                                            bonus.forEach { alt ->
-                                                OutlinedButton(
-                                                    onClick = {
-                                                        etat.ajouterExercice(alt, profil)
-                                                        etat.montreRemplacement = false
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                ) { Text("+ ${alt.nom} (${alt.groupe.label})") }
-                                            }
-                                        }
-                                        else -> {
-                                            if (etat.indexExo + 1 >= etat.plans.size) {
-                                                Text("Ajoute d'abord un exercice suivant ou termine celui-ci.", color = palette.texteDoux, fontSize = 13.sp)
-                                            } else {
-                                                val suivant = Bibliotheque.parId(etat.plans[etat.indexExo + 1].exerciceId)
-                                                val dejaLies = etat.supersetPaire == (etat.indexExo to etat.indexExo + 1)
-                                                Text(
-                                                    "Alterner ${exo.nom} (A1) et ${suivant.nom} (A2) sans pause entre les deux pour gagner du temps.",
-                                                    color = palette.texteDoux, fontSize = 13.sp
-                                                )
-                                                BoutonSecondaire(
-                                                    texte = if (dejaLies) "Dissocier le Superset" else "Activer Superset A1 / A2",
-                                                    onClick = {
-                                                        etat.supersetPaire = if (dejaLies) null else (etat.indexExo to etat.indexExo + 1)
-                                                        etat.montreRemplacement = false
-                                                    },
-                                                    modifier = Modifier.fillMaxWidth()
-                                                )
-                                            }
-                                        }
+                            // v7.0 : Ghost Pacer en direct sur la dernière série (Adulte / Ado uniquement)
+                            if (etat.indexSerie == plan.series - 1) {
+                                val seriesPrecCourantes = logsExoIndexed.drop(baseLogs).take(etat.indexSerie).map { it.second }
+                                val ghost = Mentor.enjeuGhostPacer(
+                                    exo = exo,
+                                    plan = plan,
+                                    poidsSaisi = etat.poids,
+                                    repsSaisies = etat.reps,
+                                    seriesPrecedentesExo = seriesPrecCourantes,
+                                    profil = profil,
+                                    historique = historique
+                                )
+                                if (ghost != null) {
+                                    Spacer(Modifier.height(8.dp))
+                                    val cGhost = when {
+                                        ghost.estRecordDirect -> palette.orangeAccent
+                                        ghost.debloqueProgression -> palette.vertEnergie
+                                        else -> palette.bleuInfo
+                                    }
+                                    Box(
+                                        Modifier.fillMaxWidth()
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(cGhost.copy(alpha = 0.14f))
+                                            .border(1.dp, cGhost.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                    ) {
+                                        Text(ghost.message, color = cGhost, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -963,10 +956,11 @@ fun EcranCoach(
                 Spacer(Modifier.height(16.dp))
             }
 
-            // ---- Pied de page fixe (Sticky CTA : jamais coupé sur petit écran) ----
+            // ---- Pied de page fixe (protégé pendant le Repos pour éviter toute double validation !) ----
             if (enCoursExercice) {
                 val plan = etat.planActuel()
                 val estDuree = plan.dureeCibleSec != null
+                val reposEnCours = etat.reposRestant
                 Column(
                     Modifier.fillMaxWidth()
                         .background(palette.fond)
@@ -974,9 +968,21 @@ fun EcranCoach(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    BoutonPrincipal(
-                        texte = if (estDuree) "Terminé" else "Valider la série",
-                        onClick = {
+                    if (reposEnCours != null) {
+                        BoutonSecondaire(
+                            texte = "Repos en cours (${Durees.format(reposEnCours)}) · Passer → Série ${etat.indexSerie + 1}",
+                            onClick = {
+                                etat.reposRestant = null
+                                ReposForegroundService.arreter(context)
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            hauteur = 54.dp,
+                            couleurTexte = palette.vertEnergie
+                        )
+                    } else {
+                        BoutonPrincipal(
+                            texte = if (estDuree) "Terminé" else "Valider la série",
+                            onClick = {
                             haptique.performHapticFeedback(HapticFeedbackType.LongPress)
                             val nouvelleSerie = if (estDuree) {
                                 SerieFaite(plan.exerciceId, plan.dureeCibleSec ?: 0, 0.0)
@@ -1045,6 +1051,142 @@ fun EcranCoach(
                         "Repos de ${formatReposCourt(plan.reposSec)} après validation",
                         color = palette.texteDoux, fontSize = 12.5.sp, textAlign = TextAlign.Center
                     )
+                    }
+                }
+            }
+        }
+
+        // v7.0 : Tiroir ModalBottomSheet immédiat pour « Adapter l'exercice (⇄) » + Poste occupé 1-Tap
+        if (etat.montreRemplacement && enCoursExercice) {
+            val plan = etat.planActuel()
+            val exo = Bibliotheque.parId(plan.exerciceId)
+            var modeAdapte by remember { mutableStateOf(0) }
+            ModalBottomSheet(
+                onDismissRequest = { etat.montreRemplacement = false },
+                containerColor = palette.surface
+            ) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text("Adapter ton poste", style = MaterialTheme.typography.titleMedium, color = palette.textePrincipal)
+
+                    // Innovation 3 : Poste occupé -> Permuter l'ordre en 1 toucher
+                    if (etat.indexSerie == 0 && etat.indexExo + 1 < etat.plans.size) {
+                        val suivant = Bibliotheque.parId(etat.plans[etat.indexExo + 1].exerciceId)
+                        CarteMonCoach(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                if (etat.permuterAvecSuivant()) etat.montreRemplacement = false
+                            },
+                            couleur = palette.vertEnergie.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(IconeRemplacer, contentDescription = null, tint = palette.vertEnergie, modifier = Modifier.size(20.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text("Poste occupé ? Faire ${suivant.nom} d'abord", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.vertEnergie)
+                                    Text("${exo.nom} sera simplement décalé juste après.", color = palette.texteDoux, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+
+                    BarreSegmentee(
+                        options = listOf("Remplacer", "Ajouter +", "Superset"),
+                        selection = modeAdapte,
+                        onChoisir = { modeAdapte = it },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    when (modeAdapte) {
+                        0 -> {
+                            val suggeres = Bibliotheque.parGroupeDisponibles(exo.groupe, profil, equipement)
+                                .filter { it.id != exo.id && etat.plans.none { p -> p.exerciceId == it.id } }
+                                .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
+                                .sortedByDescending { it.id == exo.remplacementId }
+                            suggeres.forEach { alt ->
+                                CarteMonCoach(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        etat.plans[etat.indexExo] = planRemplace(plan, alt, profil)
+                                        etat.poids = Conseils.chargeSuggeree(alt, profil) ?: 0.0
+                                        etat.montreRemplacement = false
+                                    },
+                                    couleur = palette.surface2
+                                ) {
+                                    Row(
+                                        Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(Modifier.size(44.dp)) { GifExercice(alt, compact = true) }
+                                        Column(Modifier.weight(1f)) {
+                                            Text(alt.nom, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = palette.textePrincipal)
+                                            Text(
+                                                alt.groupe.label + if (alt.id == exo.remplacementId) " · Équivalent recommandé" else "",
+                                                color = if (alt.id == exo.remplacementId) palette.vertEnergie else palette.texteDoux,
+                                                fontSize = 12.sp
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (suggeres.isEmpty()) {
+                                Text("Aucun autre exercice compatible pour ce groupe.", color = palette.texteDoux, fontSize = 13.sp)
+                            }
+                        }
+                        1 -> {
+                            val bonus = Bibliotheque.disponiblesPour(profil, equipement)
+                                .filter { etat.plans.none { p -> p.exerciceId == it.id } }
+                                .take(10)
+                            bonus.forEach { alt ->
+                                CarteMonCoach(
+                                    modifier = Modifier.fillMaxWidth().clickable {
+                                        etat.ajouterExercice(alt, profil)
+                                        etat.montreRemplacement = false
+                                    },
+                                    couleur = palette.surface2
+                                ) {
+                                    Row(
+                                        Modifier.padding(10.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Box(Modifier.size(44.dp)) { GifExercice(alt, compact = true) }
+                                        Column(Modifier.weight(1f)) {
+                                            Text("+ ${alt.nom}", fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, color = palette.textePrincipal)
+                                            Text(alt.groupe.label, color = palette.texteDoux, fontSize = 12.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        else -> {
+                            if (etat.indexExo + 1 >= etat.plans.size) {
+                                Text("Ajoute d'abord un exercice suivant ou termine celui-ci.", color = palette.texteDoux, fontSize = 13.sp)
+                            } else {
+                                val suivant = Bibliotheque.parId(etat.plans[etat.indexExo + 1].exerciceId)
+                                val dejaLies = etat.supersetPaire == (etat.indexExo to etat.indexExo + 1)
+                                Text(
+                                    "Alterner ${exo.nom} (A1) et ${suivant.nom} (A2) sans pause entre les deux pour condenser la séance.",
+                                    color = palette.texteDoux, fontSize = 13.sp
+                                )
+                                BoutonSecondaire(
+                                    texte = if (dejaLies) "Dissocier le Superset" else "Activer Superset A1 / A2",
+                                    onClick = {
+                                        etat.supersetPaire = if (dejaLies) null else (etat.indexExo to etat.indexExo + 1)
+                                        etat.montreRemplacement = false
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

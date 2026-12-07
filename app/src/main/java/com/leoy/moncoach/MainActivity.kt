@@ -128,7 +128,10 @@ class MainActivity : ComponentActivity() {
                             vm.ouvrirSeanceLibre(false)
                             vm.demarrerSeance(jour)
                         },
-                        onFermer = { vm.ouvrirSeanceLibre(false) }
+                        onFermer = { vm.ouvrirSeanceLibre(false) },
+                        routinesFavorites = ui.routinesFavorites,
+                        onSauverRoutine = { nom, ids -> vm.ajouterRoutineFavorite(nom, ids) },
+                        onSupprimerRoutine = { id -> vm.supprimerRoutineFavorite(id) }
                     )
                     else -> {
                         val p = actif
@@ -211,7 +214,12 @@ class MainActivity : ComponentActivity() {
                                                     val idxB = Programme.indexJourAujourdhui(partenaire) ?: Programme.indexJourSuggere(partenaire, histB) ?: 0
                                                     val jourB = progB.getOrNull(idxB) ?: progB.first()
                                                     vm.demarrerSeanceDuo(partenaire, jourA, jourB)
-                                                }
+                                                },
+                                                routinesFavorites = ui.routinesFavorites,
+                                                intentionPreventionId = ui.intentionPreventionId,
+                                                duoFinisher = ui.duoFinisher,
+                                                onValiderFinisherDuo = { vm.validerFinisherDuo() },
+                                                onFermerFinisherDuo = { vm.fermerFinisherDuo() }
                                             )
                                             OngletApp.SEANCE -> {
                                                 if (duo != null) {
@@ -296,7 +304,11 @@ class MainActivity : ComponentActivity() {
                                                 famille = ui.familleHistoriques,
                                                 autocollants = ui.autocollants,
                                                 pesees = ui.pesees,
-                                                onAjouterPesee = { vm.ajouterPesee(it) }
+                                                onAjouterPesee = { vm.ajouterPesee(it) },
+                                                intentionPreventionId = ui.intentionPreventionId,
+                                                onProgrammerPrevention = { vm.programmerPrevention(it) },
+                                                bonusCoopSemaine = ui.bonusCoopSemaine,
+                                                onRelancerSeance = { vm.demarrerSeance(it) }
                                             )
                                             OngletApp.PROFIL -> EcranProfil(
                                                 profil = p,

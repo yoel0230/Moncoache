@@ -163,7 +163,8 @@ object Mentor {
 
         val raisonParts = mutableListOf<String>()
         if (nbRemplaces > 0 && zone != null) {
-            raisonParts.add("$nbRemplaces exercice(s) adapté(s) pour ménager ($zone)")
+            val s = if (nbRemplaces > 1) "s" else ""
+            raisonParts.add("$nbRemplaces exercice$s adapté$s pour ménager ($zone)")
         }
         when (checkIn.energie) {
             EnergieJour.FATIGUE -> raisonParts.add("charge allégée de 7,5 %, repos +30 s pour préserver la technique")
@@ -333,22 +334,200 @@ object Mentor {
             records.isNotEmpty() -> "Séance record validée !"
             else -> "Séance terminée, bravo !"
         }
+        val nbRec = records.size
+        val sRec = if (nbRec > 1) "s" else ""
         val msg = when (style) {
             StyleMentor.EXPLORATEUR -> "Tu as bouclé ${faite.series.size} séries avec maîtrise. Ton niveau et ton album avancent !"
             StyleMentor.SCIENTIFIQUE -> when {
-                records.isNotEmpty() -> "${records.size} record(s) battu(s) aujourd'hui pour ${volume.toInt()} kg de tonnage total. Récupère bien 48h."
+                records.isNotEmpty() -> "$nbRec record$sRec battu$sRec aujourd'hui pour ${volume.toInt()} kg de tonnage total. Récupère bien 48h."
                 else -> "${faite.series.size} séries enregistrées (${volume.toInt()} kg). L'adaptation musculaire se construit pendant le sommeil."
             }
             StyleMentor.ENERGIQUE -> when {
-                records.isNotEmpty() -> "BOOM ! ${records.size} record(s) tombé(s) aujourd'hui. Continue sur cette lancée !"
+                records.isNotEmpty() -> "BOOM ! $nbRec record$sRec tombé$sRec aujourd'hui. Continue sur cette lancée !"
                 else -> "Solide travail : ${faite.series.size} séries dans la poche. Chaque séance te rapproche de ton sommet."
             }
             StyleMentor.BIENVEILLANT -> when {
-                records.isNotEmpty() -> "Superbe progression : ${records.size} record(s) personnel(s) aujourd'hui, tout en gardant le contrôle."
+                records.isNotEmpty() -> "Superbe progression : $nbRec record$sRec personnel$sRec aujourd'hui, tout en gardant le contrôle."
                 else -> "Bravo pour ta régularité : ${faite.series.size} séries complétées. Prends 2 minutes pour calmer le rythme."
             }
         }
         return BilanSeanceMentor(titre = titre, messageMentor = msg, records = records, plateaux = plateaux)
+    }
+
+    /**
+     * v7.0 : Boussole de Mésocycle (4 semaines) — donne un repère narratif clair à l'athlète.
+     */
+    fun etatCycle(
+        profil: Profil,
+        historique: List<SeanceFaite>,
+        maintenantMillis: Long = System.currentTimeMillis()
+    ): EtatCycleMentor {
+        val idx = Moteur.semaineDansCycle(profil, historique, maintenantMillis)
+        val decharge = Moteur.estSemaineDecharge(profil, historique, maintenantMillis)
+        if (profil.estJunior()) {
+            return EtatCycleMentor(
+                semaineIndex = idx,
+                phaseCourt = "Sem. ${idx + 1}/4 · Maîtrise",
+                detail = "Cycle ludique : régularité, posture propre et nouvelles étoiles.",
+                enDecharge = false
+            )
+        }
+        if (decharge) {
+            return EtatCycleMentor(
+                semaineIndex = idx,
+                phaseCourt = "Sem. ${idx + 1}/4 · Décharge",
+                detail = "Surcompensation active : volume allégé pour réparer tendons et système nerveux.",
+                enDecharge = true
+            )
+        }
+        return when (idx) {
+            0 -> EtatCycleMentor(0, "Sem. 1/4 · Acclimatation", "Construction de la base technique et du volume cible.", false)
+            1 -> EtatCycleMentor(1, "Sem. 2/4 · Surcharge", "Progression régulière des répétitions dans ta fourchette.", false)
+            else -> EtatCycleMentor(2, "Sem. 3/4 · Pic de cycle", "Semaine clé pour valider le haut de fourchette avant la décharge.", false)
+        }
+    }
+
+    /**
+     * v7.0 : Mémoire Épisodique Hors-Ligne — relie la séance actuelle aux débuts de l'athlète sur ce mouvement.
+     */
+    fun memoireEpisodique(
+        exo: Exercice,
+        profil: Profil,
+        historique: List<SeanceFaite>
+    ): String? {
+        val seancesExo = historique.sortedBy { it.dateMillis }
+            .filter { s -> s.series.any { it.exerciceId == exo.id } }
+        if (seancesExo.size < 3) return null
+        if (profil.estJunior()) {
+            return "Mémoire Capitaine : déjà ${seancesExo.size} séances validées sur ce mouvement — ta maîtrise grandit !"
+        }
+        val premiere = seancesExo.first().series.filter { it.exerciceId == exo.id }
+        val derniere = seancesExo.last().series.filter { it.exerciceId == exo.id }
+        if (exo.aDuree) {
+            val d0 = premiere.maxOfOrNull { it.reps } ?: return null
+            val d1 = derniere.maxOfOrNull { it.reps } ?: return null
+            if (d1 > d0) return "Mémoire Mentor : tu tenais ${Durees.format(d0)} à tes débuts, contre ${Durees.format(d1)} récemment."
+            return null
+        }
+        val kg0 = premiere.maxOfOrNull { it.poidsKg } ?: 0.0
+        val kg1 = derniere.maxOfOrNull { it.poidsKg } ?: 0.0
+        if (kg0 > 0.0 && kg1 > kg0 + 0.1) {
+            val gainPct = (((kg1 - kg0) / kg0) * 100.0).roundToInt()
+            val s0 = if (kg0 % 1.0 == 0.0) kg0.toInt().toString() else "%.1f".format(java.util.Locale.FRENCH, kg0)
+            val s1 = if (kg1 % 1.0 == 0.0) kg1.toInt().toString() else "%.1f".format(java.util.Locale.FRENCH, kg1)
+            return "Mémoire Mentor : tu démarrais à $s0 kg sur cet exercice — aujourd'hui $s1 kg (+$gainPct %) est ta base."
+        }
+        val r0 = premiere.maxOfOrNull { it.reps } ?: 0
+        val r1 = derniere.maxOfOrNull { it.reps } ?: 0
+        return if (kg1 == 0.0 && r1 > r0) {
+            "Mémoire Mentor : de $r0 reps à tes débuts jusqu'à $r1 reps récemment."
+        } else null
+    }
+
+    /**
+     * v7.0 : Ghost Pacer sur la dernière série d'un exercice (Adulte / Ado uniquement).
+     * Calcule en temps réel ce que la combinaison (poidsSaisi, repsSaisies) débloque.
+     */
+    fun enjeuGhostPacer(
+        exo: Exercice,
+        plan: ExercicePlan,
+        poidsSaisi: Double,
+        repsSaisies: Int,
+        seriesPrecedentesExo: List<SerieFaite>,
+        profil: Profil,
+        historique: List<SeanceFaite>
+    ): EnjeuGhostPacer? {
+        if (profil.estJunior() || exo.aDuree || repsSaisies <= 0) return null
+        val fourchette = Moteur.fourchette(profil, exo.compose)
+        val haut = plan.repsMax ?: fourchette.last
+        val meilleur1RM = Moteur.meilleurUnRM(historique, exo.id)
+        val unRmActuel = Moteur.unRM(poidsSaisi, repsSaisies)
+        val toutesHautAvant = seriesPrecedentesExo.all { it.reps >= haut }
+
+        if (poidsSaisi > 0.0 && meilleur1RM > 0.0 && unRmActuel > meilleur1RM + 0.5) {
+            return EnjeuGhostPacer(
+                message = "★ NOUVEAU RECORD 1RM en vue (${unRmActuel.roundToInt()} kg vs ${meilleur1RM.roundToInt()} kg) si tu valides cette série !",
+                estRecordDirect = true,
+                debloqueProgression = toutesHautAvant && repsSaisies >= haut
+            )
+        }
+        if (toutesHautAvant && repsSaisies >= haut) {
+            val gain = if (poidsSaisi > 0.0) "la hausse de charge" else "+1 rep cible"
+            return EnjeuGhostPacer(
+                message = "Cap Mentor atteint : valide $repsSaisies reps pour débloquer $gain à la prochaine séance !",
+                estRecordDirect = false,
+                debloqueProgression = true
+            )
+        }
+        if (poidsSaisi > 0.0 && meilleur1RM > 0.0) {
+            val repsPourRecord = ((meilleur1RM / poidsSaisi - 1.0) * 30.0).toInt() + 1
+            if (repsPourRecord in (repsSaisies + 1)..(repsSaisies + 4)) {
+                return EnjeuGhostPacer(
+                    message = "Ghost Pacer : $haut reps = objectif haut · $repsPourRecord reps = Nouveau Record 1RM !",
+                    estRecordDirect = false,
+                    debloqueProgression = false
+                )
+            }
+        }
+        return if (toutesHautAvant && repsSaisies < haut) {
+            EnjeuGhostPacer(
+                message = "Ghost Pacer : vise $haut reps sur cette dernière série pour débloquer le palier supérieur.",
+                estRecordDirect = false,
+                debloqueProgression = false
+            )
+        } else null
+    }
+
+    /** v7.0 : Exercice correctif suggéré pour combler un déficit de tirage ou un groupe en retard. */
+    fun suggestionCorrectiveTirage(profil: Profil, equipement: Equipement): Exercice? {
+        val priorites = listOf("face-pull", "rowing-halteres", "rowing-barre", "tirage-vertical", "superman")
+        val dispos = Bibliotheque.disponiblesPour(profil, equipement)
+        return priorites.firstNotNullOfOrNull { id -> dispos.firstOrNull { it.id == id } }
+            ?: dispos.firstOrNull { it.groupe == Groupe.DOS }
+    }
+
+    fun suggestionCorrectiveGroupe(groupe: Groupe, profil: Profil, equipement: Equipement): Exercice? =
+        Bibliotheque.parGroupeDisponibles(groupe, profil, equipement)
+            .firstOrNull { it.id !in profil.exercicesExclus && !Bibliotheque.heurteLimite(it, profil.limites) }
+
+    /** v7.0 : Injecte 2 séries préventives dans la séance du jour si un Contrat Prévention est actif. */
+    fun appliquerIntentionPrevention(
+        jour: JourProgramme,
+        exoPreventionId: String?,
+        profil: Profil,
+        equipement: Equipement,
+        historique: List<SeanceFaite> = emptyList()
+    ): JourProgramme {
+        val id = exoPreventionId ?: return jour
+        val exo = Bibliotheque.parIdOuNull(id) ?: return jour
+        if (profil.estJunior() && !Bibliotheque.juniorSafe(exo)) return jour
+        if (!exo.disponible(equipement, profil)) return jour
+        if (jour.exercices.any { it.exerciceId == exo.id }) return jour
+        val base = Programme.planPour(exo, profil)
+        val adapte = if (historique.isEmpty()) base else Moteur.appliquer(base, profil, historique)
+        val planPrev = adapte.copy(
+            series = 2,
+            explication = "Contrat Prévention : +2 séries ciblées programmées depuis ton bilan Progrès."
+        )
+        return jour.copy(exercices = jour.exercices + planPrev)
+    }
+
+    /** v7.0 : Finisher Coopératif Duo (durées équilibrées par tranche d'âge). */
+    fun defiFinisherDuo(profilA: Profil, profilB: Profil): DefiFinisherDuo {
+        fun dureeEquitable(p: Profil): Int = when (p.trancheAge()) {
+            TrancheAge.JUNIOR -> 20
+            TrancheAge.ADO -> 30
+            TrancheAge.ADULTE -> 45
+        }
+        val dA = dureeEquitable(profilA)
+        val dB = dureeEquitable(profilB)
+        return DefiFinisherDuo(
+            titre = "Finisher Synchro · Gainage Miroir",
+            exerciceId = "planche",
+            dureeASec = dA,
+            dureeBSec = dB,
+            description = "${profilA.nomAffiche()} (${dA} s) et ${profilB.nomAffiche()} (${dB} s) partent ensemble pour débloquer +1 Bonus d'Unité pour la Quête de la Tribu !"
+        )
     }
 
     /**

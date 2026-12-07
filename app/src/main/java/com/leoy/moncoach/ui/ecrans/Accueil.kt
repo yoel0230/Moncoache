@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,6 +30,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,17 +38,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Dates
+import com.leoy.moncoach.data.DefiFinisherDuo
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.JourProgramme
@@ -55,20 +58,17 @@ import com.leoy.moncoach.data.ModeSeance
 import com.leoy.moncoach.data.Moteur
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.RoutineFavorite
 import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
-import com.leoy.moncoach.data.TrancheAge
+import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
-/**
- * v4.2 — Pastille courte d'un ajustement du moteur, EXTRAITE de son
- * explication réelle (aucun chiffre inventé) : « +2,5 kg » / « +1 rep »
- * en accent ; « −1 série » / « −5 % » / « Baisse » en gris clair (TexteDoux).
- */
 internal fun pastilleAjustement(explication: String): Pair<String, Color> {
+    if (explication.startsWith("Contrat Prévention", ignoreCase = true)) return "Prévention" to VertEnergie
     val plusKg = Regex("""\+([0-9]+(?:[.,][0-9]+)?)\s*kg""").find(explication)
     if (plusKg != null) return "+${plusKg.groupValues[1]} kg" to VertEnergie
     if (explication.contains("+1 rep")) return "+1 rep" to VertEnergie
@@ -81,6 +81,7 @@ internal fun pastilleAjustement(explication: String): Pair<String, Color> {
 
 internal fun nettoyerExplicationPastille(explication: String): String {
     return explication
+        .replace(Regex("""^Contrat Prévention\s*:\s*""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^[+\-−][0-9]+(?:[.,][0-9]+)?\s*(?:kg|%|s|rep)\s*:\s*""", RegexOption.IGNORE_CASE), "")
         .replace(Regex("""^Une série de moins\s*:\s*""", RegexOption.IGNORE_CASE), "")
         .trim()
@@ -89,11 +90,10 @@ internal fun nettoyerExplicationPastille(explication: String): String {
 
 internal fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
 
-/** Basculeur du mode du jour, restylé v4.1 sur la BarreSegmentee commune. */
 @Composable
 fun BasculeurMode(mode: ModeSeance, onChange: (ModeSeance) -> Unit) {
     Column {
-        Text("Aujourd'hui", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+        Text("Lieu d'entraînement aujourd'hui", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         Spacer(Modifier.height(6.dp))
         BarreSegmentee(
             options = listOf(ModeSeance.SALLE.label, ModeSeance.SANS_MATERIEL.label),
@@ -104,13 +104,6 @@ fun BasculeurMode(mode: ModeSeance, onChange: (ModeSeance) -> Unit) {
     }
 }
 
-/**
- * v4.2 (maquette Accueil) — un jour du bandeau semaine : la LETTRE est
- * AU-DESSUS du disque. fait = disque accent plein + coche sombre ;
- * repos (jour passé sans séance) = disque neutre avec le mot « repos »
- * en petit à l'intérieur ; aujourd'hui = cercle à bordure accent (vide) ;
- * à venir = cercle POINTILLÉ.
- */
 @Composable
 private fun JourSemaine(initiale: String, fait: Boolean, aujourdhui: Boolean, futur: Boolean) {
     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -166,26 +159,27 @@ fun EcranAccueil(
     onModeChange: (ModeSeance) -> Unit,
     onChoisirProfil: (Profil) -> Unit,
     onDemarrer: (JourProgramme) -> Unit,
-    // v4.3 : séance mise en pause / interrompue, à reprendre (valeurs par défaut = rien à reprendre).
     enCours: SeanceEnCours? = null,
     jourEnCours: JourProgramme? = null,
     onReprendre: () -> Unit = {},
     onAbandonnerEnCours: () -> Unit = {},
-    // v5.0 / v6.0 : check-in bio-mentor, séance libre, séance duo
     checkIn: CheckInJour = CheckInJour(),
     onCheckInChange: (CheckInJour) -> Unit = {},
     onOuvrirSeanceLibre: () -> Unit = {},
-    onDemarrerDuo: (Profil) -> Unit = {}
+    onDemarrerDuo: (Profil) -> Unit = {},
+    // v7.0 : Routines favorites, Contrat Prévention 1-Tap & Finisher Synchro Duo
+    routinesFavorites: List<RoutineFavorite> = emptyList(),
+    intentionPreventionId: String? = null,
+    duoFinisher: Pair<Pair<Profil, Profil>, DefiFinisherDuo>? = null,
+    onValiderFinisherDuo: () -> Unit = {},
+    onFermerFinisherDuo: () -> Unit = {}
 ) {
     var montreSheetBio by remember { mutableStateOf(false) }
     var montreChoixDuo by remember { mutableStateOf(false) }
-    // Logique inchangée (v4.0) : repos calendaire + séances manquées →
-    // prochaine séance LOGIQUE de la rotation, jamais d'empilement.
     val indexAujourdhui = Programme.indexJourAujourdhui(profil) ?: Programme.indexJourSuggere(profil, historique)
     val debutSemaineMillis = Dates.debutSemaineLundiMillis()
     val seancesSemaine = historique.count { it.dateMillis >= debutSemaineMillis }
     val lundiEpochSemaine = Dates.jourEpochLocal(debutSemaineMillis)
-    val fractionSemaine = if (profil.joursParSemaine == 0) 0f else seancesSemaine.toFloat() / profil.joursParSemaine
     val streak = Stats.streakJours(historique)
     val volumeTotal = historique.sumOf { it.volumeKg }
     val modeAdapte = modeJour != profil.modeParDefaut()
@@ -194,13 +188,15 @@ fun EcranAccueil(
     val initiales = listOf("L", "M", "M", "J", "V", "S", "D")
     val dateAujourdhui = SimpleDateFormat("EEEE d MMMM", Locale.CANADA_FRENCH)
         .format(Calendar.getInstance().time).replaceFirstChar { it.uppercase() }
+    val etatCycle = remember(profil, historique.size) { Mentor.etatCycle(profil, historique) }
+    val echauffementVelo = Programme.echauffementVelo(profil, equipementJour)
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = Espacements.Moyen),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item { Spacer(Modifier.height(2.dp)) }
-        // ---------- En-tête : date, « Salut {prénom} » 30 sp, avatar à droite ----------
+        // ---------- En-tête : zéro doublon d'avatar en multi-profils ----------
         item {
             EntreeCascade(0) {
                 Column {
@@ -212,35 +208,37 @@ fun EcranAccueil(
                                 style = MaterialTheme.typography.headlineLarge,
                                 color = TextePrincipal
                             )
-                            // v4.2.1 (captures vs prototype) : la ligne
-                            // secondaire « objectif — niveau — j/sem. » sous
-                            // le salut n'existe pas dans le prototype et
-                            // poussait la carte héros hors du premier écran —
-                            // retirée (infos toujours visibles dans Profil).
                         }
-                        Spacer(Modifier.width(10.dp))
-                        AvatarProfil(profil, taille = 52.dp)
+                        if (profils.size <= 1) {
+                            Spacer(Modifier.width(10.dp))
+                            AvatarProfil(profil, taille = 52.dp)
+                        }
                     }
                     if (profils.size > 1) {
-                        Spacer(Modifier.height(12.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            profils.forEach { autre ->
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.clickable { onChoisirProfil(autre) }
+                        Spacer(Modifier.height(10.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            items(profils, key = { it.id }) { autre ->
+                                val estActif = autre.id == profil.id
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (estActif) VertEnergie.copy(alpha = 0.14f) else Surface)
+                                        .border(
+                                            if (estActif) 1.5.dp else 1.dp,
+                                            if (estActif) AccentAplat else BordureFine,
+                                            CircleShape
+                                        )
+                                        .clickable { onChoisirProfil(autre) }
+                                        .padding(start = 4.dp, end = 12.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
-                                    Box(
-                                        Modifier.clip(CircleShape)
-                                            .border(
-                                                if (autre.id == profil.id) 2.5.dp else 0.dp,
-                                                if (autre.id == profil.id) AccentAplat else Color.Transparent,
-                                                CircleShape
-                                            )
-                                    ) { AvatarProfil(autre, taille = 44.dp) }
+                                    AvatarProfil(autre, taille = 34.dp)
                                     Text(
-                                        autre.nomAffiche(), fontSize = 11.sp,
-                                        fontWeight = if (autre.id == profil.id) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (autre.id == profil.id) VertEnergie else TexteDoux
+                                        autre.nomAffiche(),
+                                        fontSize = 12.5.sp,
+                                        fontWeight = if (estActif) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (estActif) VertEnergie else TexteDoux
                                     )
                                 }
                             }
@@ -250,10 +248,7 @@ fun EcranAccueil(
             }
         }
 
-        // ---------- v4.2 : CARTE SEMAINE (maquette) ----------
-        // Ligne 1 : « Cette semaine · X sur Y » + pastille streak orange à
-        // libellé COMPLET (« N jours de suite »), DANS la carte, en haut à droite.
-        // Ligne 2 : les 7 jours (lettre au-dessus du disque).
+        // ---------- Carte Semaine + Boussole de Mésocycle 4 semaines ----------
         item {
             EntreeCascade(1) {
                 CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
@@ -282,23 +277,60 @@ fun EcranAccueil(
                                 )
                             }
                         }
-                        if (seancesSemaine >= profil.joursParSemaine && profil.joursParSemaine > 0) {
-                            Spacer(Modifier.height(8.dp))
-                            Text("Objectif semaine atteint, bravo !", color = VertEnergie, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(10.dp))
+                        // Boussole de Cycle 4 semaines (v7.0)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(Surface2)
+                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                for (s in 0..3) {
+                                    val c = when {
+                                        s == etatCycle.semaineIndex && etatCycle.enDecharge -> OrangeAccent
+                                        s <= etatCycle.semaineIndex -> AccentAplat
+                                        else -> Separateur
+                                    }
+                                    Box(Modifier.width(12.dp).height(5.dp).clip(CircleShape).background(c))
+                                }
+                            }
+                            Text(
+                                etatCycle.phaseCourt,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (etatCycle.enDecharge) OrangeAccent else VertEnergie,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                            if (seancesSemaine >= profil.joursParSemaine && profil.joursParSemaine > 0) {
+                                Spacer(Modifier.weight(1f))
+                                Text("Objectif atteint ✓", color = VertEnergie, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            }
                         }
                     }
                 }
             }
         }
 
-        // ---------- v4.3 : SÉANCE EN COURS à reprendre ----------
+        // ---------- Séance en cours (prioritaire si existante) ----------
+        val aSeanceEnPause = enCours != null && jourEnCours != null
         if (enCours != null && jourEnCours != null) {
             item {
                 EntreeCascade(2) {
                     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(16.dp)) {
-                            Text("Séance en cours", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextePrincipal)
-                            Spacer(Modifier.height(2.dp))
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("Séance en pause", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextePrincipal)
+                                Pastille("À reprendre", couleur = VertEnergie)
+                            }
+                            Spacer(Modifier.height(4.dp))
                             val exoNum = minOf(enCours.indexExo + 1, jourEnCours.exercices.size)
                             val nSeries = enCours.logs.size
                             Text(
@@ -307,8 +339,8 @@ fun EcranAccueil(
                             )
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                BoutonPrincipal(texte = "Reprendre", onClick = onReprendre, hauteur = 52.dp, modifier = Modifier.weight(1f))
-                                BoutonSecondaire(texte = "Abandonner", onClick = onAbandonnerEnCours)
+                                BoutonPrincipal(texte = "Reprendre la séance", onClick = onReprendre, hauteur = 52.dp, modifier = Modifier.weight(1f))
+                                BoutonSecondaire(texte = "Abandonner", onClick = onAbandonnerEnCours, hauteur = 52.dp)
                             }
                         }
                     }
@@ -316,86 +348,77 @@ fun EcranAccueil(
             }
         }
 
-        // v4.2.1 (captures vs prototype) : le basculeur du jour et la carte
-        // « Échauffement vélo » étaient ENTRE la carte semaine et la carte
-        // héros — le prototype enchaîne semaine → héros → coach, et les deux
-        // blocs repoussaient le bouton « Démarrer » hors du premier écran.
-        // Ils sont maintenant APRÈS la carte coach (voir plus bas), toujours
-        // accessibles au défilement. La déclaration reste ici.
-        val echauffementVelo = Programme.echauffementVelo(profil, equipementJour)
-
-        // ---------- GRANDE CARTE Séance du jour : aplat accent, texte sombre ----------
+        // ---------- GRANDE CARTE Séance du jour (unifiée avec Bio-Mentor & Contrat Prévention) ----------
         if (indexAujourdhui != null && indexAujourdhui < programme.size) {
-            val (jour, noteBioMentor) = Mentor.adapterSeance(programme[indexAujourdhui], checkIn, profil, equipementJour)
+            val (jourBio, noteBioMentor) = Mentor.adapterSeance(programme[indexAujourdhui], checkIn, profil, equipementJour)
+            val jour = Mentor.appliquerIntentionPrevention(jourBio, intentionPreventionId, profil, equipementJour, historique)
             val dureeEstimeeMin = (jour.exercices.sumOf { it.series * (it.reposSec + 40) } / 60).coerceAtLeast(10)
             val totalSeries = jour.exercices.sumOf { it.series }
             val muscles = jour.exercices.map { Bibliotheque.parId(it.exerciceId).groupe.label }.distinct()
             item {
                 EntreeCascade(4) {
-                    Column {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Box(
                             Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp))
                                 .background(AccentAplat)
                                 .padding(20.dp)
                         ) {
                             Column {
-                                // v4.2 (maquette) : « SÉANCE DU JOUR » à gauche,
-                                // « JOUR X SUR Y » à droite, sur la même ligne.
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text(
-                                        "SÉANCE DU JOUR",
+                                        if (aSeanceEnPause) "AU PROGRAMME" else "SÉANCE DU JOUR",
                                         color = TexteSurAccent.copy(alpha = 0.8f),
-                                        fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.2.sp
+                                        fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.2.sp,
+                                        maxLines = 1, softWrap = false
                                     )
                                     Text(
                                         "JOUR ${indexAujourdhui + 1} SUR ${programme.size}",
                                         color = TexteSurAccent.copy(alpha = 0.8f),
-                                        fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.2.sp
+                                        fontWeight = FontWeight.Bold, fontSize = 12.sp, letterSpacing = 1.2.sp,
+                                        maxLines = 1, softWrap = false
                                     )
                                 }
                                 Spacer(Modifier.height(6.dp))
                                 Text(
                                     jour.nom,
                                     fontFamily = PoliceTitres, fontWeight = FontWeight.Bold,
-                                    fontSize = 44.sp, lineHeight = 44.sp, color = TexteSurAccent
+                                    fontSize = 42.sp, lineHeight = 44.sp, color = TexteSurAccent
                                 )
                                 Spacer(Modifier.height(8.dp))
-                                // Groupes en une ligne, minuscules après la première lettre (maquette).
                                 Text(
                                     muscles.joinToString(", ") { it.lowercase() }
                                         .replaceFirstChar { it.uppercase() },
                                     color = TexteSurAccent, fontWeight = FontWeight.Medium, fontSize = 15.5.sp
                                 )
                                 Spacer(Modifier.height(10.dp))
-                                // « 52 min · 5 exos · 16 séries » + pilule « Forme ⇄ » (0 dp de hauteur en plus)
                                 Row(
                                     Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                                        Text("$dureeEstimeeMin min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
-                                        Text("${jour.exercices.size} exos", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
-                                        Text("$totalSeries séries", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        Text("$dureeEstimeeMin\u00A0min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
+                                        Text("${jour.exercices.size}\u00A0exos", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
+                                        Text("$totalSeries\u00A0séries", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
                                     }
                                     Box(
                                         Modifier.clip(CircleShape)
                                             .background(TexteSurAccent.copy(alpha = 0.14f))
                                             .clickable { montreSheetBio = true }
-                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                            .padding(horizontal = 10.dp, vertical = 5.dp)
                                     ) {
                                         Text(
-                                            if (checkIn.isNeutre()) "Forme ⇄" else "Adapté ⇄",
-                                            color = TexteSurAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp
+                                            if (checkIn.isNeutre()) "Forme & Durée ⇄" else "Adapté ⇄",
+                                            color = TexteSurAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp,
+                                            maxLines = 1, softWrap = false
                                         )
                                     }
                                 }
                                 Spacer(Modifier.height(14.dp))
-                                // Bouton SOMBRE sur l'aplat accent
                                 Row(
-                                    Modifier.fillMaxWidth().height(60.dp)
+                                    Modifier.fillMaxWidth().height(58.dp)
                                         .clip(RoundedCornerShape(17.dp))
-                                        .background(TexteSurAccent)
+                                        .background(if (aSeanceEnPause) TexteSurAccent.copy(alpha = 0.86f) else TexteSurAccent)
                                         .clickable { onDemarrer(jour) }
                                         .padding(horizontal = 20.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -404,24 +427,30 @@ fun EcranAccueil(
                                     Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = AccentAplat, modifier = Modifier.size(24.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        "Démarrer la séance", color = AccentAplat,
+                                        if (aSeanceEnPause) "Démarrer une nouvelle séance" else "Démarrer la séance",
+                                        color = AccentAplat,
                                         fontFamily = PoliceTitres, fontWeight = FontWeight.Bold, fontSize = 17.sp
                                     )
                                 }
                             }
                         }
-                        // v4.2.1 : le lien « séance express » n'est plus
-                        // collé sous la carte héros (absent du prototype) —
-                        // il suit la carte coach, plus bas.
+                        if (noteBioMentor.isNotBlank()) {
+                            Box(
+                                Modifier.fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(VertEnergie.copy(alpha = 0.12f))
+                                    .border(1.dp, VertEnergie.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                                    .clickable { montreSheetBio = true }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                Text(noteBioMentor, color = TextePrincipal, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
             }
-            // ---------- Carte coach (v4.2, maquette) ----------
-            // Étincelle + titre accent, puis UNE LIGNE PAR AJUSTEMENT RÉEL du
-            // moteur (jusqu'à 3) : pastille courte à gauche (« +2,5 kg » en
-            // accent, « −1 série » en gris clair), phrase d'explication à
-            // droite. Aucun chiffre inventé : pastille et phrase viennent de
-            // l'explication du moteur pour CET exercice.
+
+            // ---------- Carte coach : ajustements réels du moteur ----------
             item {
                 EntreeCascade(5) {
                     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
@@ -436,7 +465,10 @@ fun EcranAccueil(
                                     color = VertEnergie, fontWeight = FontWeight.Bold, fontSize = 15.sp
                                 )
                             }
-                            val ajustements = jour.exercices.filter { it.explication.isNotBlank() }.take(3)
+                            val ajustements = jour.exercices
+                                .filter { it.explication.isNotBlank() }
+                                .sortedByDescending { it.explication.startsWith("Contrat Prévention") }
+                                .take(3)
                             if (ajustements.isEmpty()) {
                                 Text(
                                     Moteur.messageCoach(jour, profil, historique),
@@ -451,20 +483,20 @@ fun EcranAccueil(
                                         verticalAlignment = Alignment.Top
                                     ) {
                                         Box(
-                                            Modifier.width(76.dp).clip(RoundedCornerShape(9.dp))
+                                            Modifier.width(82.dp).clip(RoundedCornerShape(9.dp))
                                                 .background(couleurPastille.copy(alpha = 0.14f))
                                                 .padding(horizontal = 8.dp, vertical = 5.dp),
                                             contentAlignment = Alignment.Center
                                         ) {
                                             Text(
                                                 textePastille, color = couleurPastille,
-                                                fontWeight = FontWeight.Bold, fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.Bold, fontSize = 12.sp,
                                                 style = StyleTabulaire, maxLines = 1, softWrap = false
                                             )
                                         }
                                         Text(
                                             "${exoA.nom} : ${nettoyerExplicationPastille(planA.explication)}",
-                                            color = TextePrincipal, fontSize = 14.sp,
+                                            color = TextePrincipal, fontSize = 13.5.sp,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -472,16 +504,6 @@ fun EcranAccueil(
                             }
                         }
                     }
-                }
-            }
-            // ---------- Check-in Bio-Mentor (v5.0) ----------
-            item {
-                EntreeCascade(6) {
-                    CarteCheckInBioMentor(
-                        checkIn = checkIn,
-                        onChange = onCheckInChange,
-                        noteAdaptation = noteBioMentor
-                    )
                 }
             }
         } else {
@@ -506,9 +528,9 @@ fun EcranAccueil(
             }
         }
 
-        // ---------- v6.0 : Actions rapides (Séance libre · Mobilité · Séance Duo) ----------
+        // ---------- Actions rapides & Routines Favorites ----------
         item {
-            EntreeCascade(7) {
+            EntreeCascade(6) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BoutonSecondaire(
@@ -534,24 +556,32 @@ fun EcranAccueil(
                             hauteur = 48.dp
                         )
                     }
-                }
-            }
-        }
-
-        // ---------- v4.2.1 : blocs déplacés SOUS la carte coach ----------
-        // Ordre du premier écran désormais identique au prototype :
-        // en-tête → semaine → héros → coach. Le reste suit au défilement.
-        val jourHeros = indexAujourdhui?.let { programme.getOrNull(it) }
-        if (jourHeros != null) {
-            item {
-                EntreeCascade(6) {
-                    // Lien discret : séance express (était sous la carte héros)
-                    TextButton(onClick = { onDemarrer(Programme.versionExpress(jourHeros)) }) {
-                        Text("Pas le temps ? Séance express 30 min", color = TexteDoux, fontSize = 13.sp)
+                    if (routinesFavorites.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(routinesFavorites, key = { it.id }) { r ->
+                                PuceFiltreMonCoach(
+                                    texte = "★ ${r.nom} (${r.exerciceIds.size})",
+                                    selectionne = false,
+                                    onClick = {
+                                        val exos = r.exerciceIds.mapNotNull { Bibliotheque.parIdOuNull(it) }
+                                            .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
+                                        if (exos.isNotEmpty()) {
+                                            val plans = exos.map { exo ->
+                                                val base = Programme.planPour(exo, profil)
+                                                if (historique.isEmpty()) base else Moteur.appliquer(base, profil, historique)
+                                            }
+                                            onDemarrer(JourProgramme(r.nom, plans))
+                                        }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
+
+        // ---------- Lieu du jour ----------
         item {
             EntreeCascade(7) {
                 Column {
@@ -583,6 +613,7 @@ fun EcranAccueil(
                 }
             }
         }
+
         if (echauffementVelo != null) {
             item {
                 EntreeCascade(8) {
@@ -594,7 +625,7 @@ fun EcranAccueil(
                         ) {
                             IconeLigne(IconeVelo, "Vélo stationnaire", Modifier.size(36.dp), BleuInfo)
                             Column(Modifier.weight(1f)) {
-                                Text("Échauffement vélo — ${echauffementVelo.dureeCibleSec?.div(60)} min", style = MaterialTheme.typography.titleMedium)
+                                Text("Échauffement vélo — ${echauffementVelo.dureeCibleSec?.div(60)}\u00A0min", style = MaterialTheme.typography.titleMedium)
                                 Text("Optionnel : pédale tranquillement avant ta séance, le minuteur s'occupe du reste.", color = TexteDoux, fontSize = 12.5.sp)
                             }
                             BoutonPrincipal(
@@ -608,7 +639,7 @@ fun EcranAccueil(
             }
         }
 
-        // ---------- Statistiques ----------
+        // ---------- Statistiques compactes sans casse de ligne ----------
         item {
             EntreeCascade(9) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -616,7 +647,7 @@ fun EcranAccueil(
                     if (profil.estJunior()) {
                         StatCarteV2("Étoiles", "${Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
                     } else {
-                        StatCarteV2("Volume", "${"%.0f".format(volumeTotal)} kg", OrangeAccent, Modifier.weight(1f))
+                        StatCarteV2("Volume", fmtTonnageCompact(volumeTotal), OrangeAccent, Modifier.weight(1f))
                     }
                     StatCarteV2("Records", "${Stats.records(historique).size}", RoseAccent, Modifier.weight(1f))
                 }
@@ -642,7 +673,8 @@ fun EcranAccueil(
                 CarteCheckInBioMentor(
                     checkIn = checkIn,
                     onChange = onCheckInChange,
-                    noteAdaptation = noteSheet
+                    noteAdaptation = noteSheet,
+                    initialementOuvert = true
                 )
             }
         }
@@ -679,30 +711,148 @@ fun EcranAccueil(
             dismissButton = { TextButton(onClick = { montreChoixDuo = false }) { Text("Annuler") } }
         )
     }
+
+    // ---------- v7.0 : Défi Finisher Coopératif Synchro en fin de séance Duo ----------
+    val finisher = duoFinisher
+    if (finisher != null) {
+        val (binome, defi) = finisher
+        val (pA, pB) = binome
+        val dureeMax = maxOf(defi.dureeASec, defi.dureeBSec)
+        var lance by remember(defi) { mutableStateOf(false) }
+        var ecoule by remember(defi) { mutableStateOf(0) }
+        LaunchedEffect(lance) {
+            if (lance) {
+                while (ecoule < dureeMax) {
+                    delay(1000)
+                    ecoule += 1
+                }
+            }
+        }
+        AlertDialog(
+            onDismissRequest = onFermerFinisherDuo,
+            title = { Text(defi.titre, fontWeight = FontWeight.Bold, color = VertEnergie) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(defi.description, fontSize = 13.sp, color = TexteDoux)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        listOf(pA to defi.dureeASec, pB to defi.dureeBSec).forEach { (membre, cibleSec) ->
+                            val rest = (cibleSec - ecoule).coerceAtLeast(0)
+                            CarteMonCoach(modifier = Modifier.weight(1f), couleur = Surface2) {
+                                Column(
+                                    Modifier.padding(12.dp).fillMaxWidth(),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    AvatarProfil(membre, taille = 36.dp)
+                                    Text(membre.nomAffiche(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    Text(
+                                        if (rest == 0 && lance) "Bravo ✓" else "${rest}\u00A0s",
+                                        fontFamily = PoliceTitres,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 20.sp,
+                                        color = if (rest == 0 && lance) VertEnergie else OrangeAccent,
+                                        style = StyleTabulaire
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!lance) {
+                    TextButton(onClick = { lance = true }) { Text("Lancer le chrono synchro") }
+                } else {
+                    TextButton(onClick = onValiderFinisherDuo) { Text("Valider le Bonus Tribu ✓") }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onFermerFinisherDuo) { Text("Plus tard") }
+            }
+        )
+    }
 }
 
 @Composable
 fun CarteJour(jour: JourProgramme, profil: Profil, onDemarrer: () -> Unit) {
+    var deplie by remember { mutableStateOf(false) }
+    val dureeMin = (jour.exercices.sumOf { it.series * (it.reposSec + 40) } / 60).coerceAtLeast(10)
+    val totalSeries = jour.exercices.sumOf { it.series }
+
     CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { onDemarrer() }) {
-        Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (jour.exercices.isNotEmpty()) {
-                Box(Modifier.width(84.dp)) {
-                    GifExercice(Bibliotheque.parId(jour.exercices.first().exerciceId), compact = true)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (jour.exercices.isNotEmpty()) {
+                    Box(Modifier.size(64.dp)) {
+                        GifExercice(Bibliotheque.parId(jour.exercices.first().exerciceId), compact = true)
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(jour.nom, style = MaterialTheme.typography.titleMedium, color = TextePrincipal)
+                    Text(
+                        "${jour.exercices.size}\u00A0exos · $totalSeries\u00A0séries · ~$dureeMin\u00A0min",
+                        fontSize = 12.5.sp,
+                        color = TexteDoux,
+                        style = StyleTabulaire
+                    )
+                }
+                Box(
+                    Modifier.clip(CircleShape)
+                        .background(AccentAplat)
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text("Go →", color = TexteSurAccent, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
                 }
             }
-            Column(Modifier.weight(1f)) {
-                Text(jour.nom, style = MaterialTheme.typography.titleMedium)
-                jour.exercices.forEach { plan ->
+
+            val affiches = if (deplie) jour.exercices else jour.exercices.take(3)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                affiches.forEach { plan ->
                     val exo = Bibliotheque.parId(plan.exerciceId)
                     val chargeTxt = when {
-                        plan.dureeCibleSec != null -> "Durée"
-                        plan.chargeSuggereeKg != null -> "${fmtKg(plan.chargeSuggereeKg)} kg" + if (profil.estJunior()) " (léger)" else ""
-                        else -> Conseils.chargeLabel(exo, profil)
+                        plan.dureeCibleSec != null -> plan.repsLabel
+                        plan.chargeSuggereeKg != null -> "${plan.series}×${plan.repsCible} · ${fmtKg(plan.chargeSuggereeKg)}\u00A0kg" +
+                            if (profil.estJunior()) " (léger)" else ""
+                        else -> "${plan.series}×${plan.repsCible} · ${Conseils.chargeLabel(exo, profil)}"
                     }
-                    Text("${exo.nom} — ${plan.series} × ${plan.repsLabel} — $chargeTxt", fontSize = 12.5.sp, color = TexteDoux)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "• ${exo.nom}",
+                            fontSize = 12.5.sp,
+                            color = TextePrincipal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            chargeTxt,
+                            fontSize = 12.sp,
+                            color = TexteDoux,
+                            style = StyleTabulaire,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
-                Spacer(Modifier.height(4.dp))
-                Text("Touche pour démarrer", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = VertEnergie)
+                if (jour.exercices.size > 3) {
+                    val restants = jour.exercices.size - 3
+                    Text(
+                        if (deplie) "▴ Réduire la liste"
+                        else "▾ Voir $restants autre${if (restants > 1) "s" else ""} exercice${if (restants > 1) "s" else ""}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = VertEnergie,
+                        modifier = Modifier.clickable { deplie = !deplie }.padding(top = 2.dp)
+                    )
+                }
             }
         }
     }

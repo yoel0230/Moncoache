@@ -256,3 +256,34 @@ data class PalierForceRelatif(
     val niveauLabel: String,
     val unRmKg: Double
 )
+
+/** v7.0 : routine personnalisée enregistrée par l'utilisateur depuis « Séance libre ». */
+data class RoutineFavorite(
+    val id: String,
+    val nom: String,
+    val exerciceIds: List<String>
+)
+
+/** v7.0 : Boussole de mésocycle sur 4 semaines (Acclimatation -> Construction -> Pic -> Décharge). */
+data class EtatCycleMentor(
+    val semaineIndex: Int,
+    val phaseCourt: String,
+    val detail: String,
+    val enDecharge: Boolean
+)
+
+/** v7.0 : Ghost Pacer en direct sur la dernière série d'un exercice (Adulte / Ado uniquement). */
+data class EnjeuGhostPacer(
+    val message: String,
+    val estRecordDirect: Boolean,
+    val debloqueProgression: Boolean
+)
+
+/** v7.0 : Défi Finisher Coopératif en fin de séance Duo (durées équilibrées selon la tranche d'âge). */
+data class DefiFinisherDuo(
+    val titre: String,
+    val exerciceId: String,
+    val dureeASec: Int,
+    val dureeBSec: Int,
+    val description: String
+)

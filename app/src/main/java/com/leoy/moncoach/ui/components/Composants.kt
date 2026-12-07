@@ -25,7 +25,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -378,17 +381,102 @@ fun PastilleStreak(streak: Int, modifier: Modifier = Modifier, libelleComplet: B
     }
 }
 
-/** Carte statistique : très gros chiffre (Space Grotesk) + libellé discret. */
+/** Carte statistique : très gros chiffre (Space Grotesk) sur 1 ligne auto-ajustée + libellé discret. */
 @Composable
 fun StatCarteV2(titre: String, valeur: String, couleur: Color = VertEnergie, modifier: Modifier = Modifier) {
-    CarteMonCoach(modifier = modifier) {
-        Column(Modifier.padding(14.dp)) {
+    var tailleSp by remember(valeur) {
+        mutableStateOf(
+            when {
+                valeur.length >= 9 -> 19.sp
+                valeur.length >= 7 -> 22.sp
+                else -> 26.sp
+            }
+        )
+    }
+    CarteMonCoach(modifier = modifier.heightIn(min = 74.dp)) {
+        Column(
+            Modifier.padding(horizontal = 12.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.Center
+        ) {
             Text(
-                valeur, fontFamily = PoliceTitres, fontWeight = FontWeight.Bold,
-                fontSize = 26.sp, style = StyleTabulaire, color = couleur
+                valeur,
+                fontFamily = PoliceTitres,
+                fontWeight = FontWeight.Bold,
+                fontSize = tailleSp,
+                style = StyleTabulaire,
+                color = couleur,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { res ->
+                    if (res.hasVisualOverflow && tailleSp > 13.sp) {
+                        tailleSp = (tailleSp.value - 1.5f).sp
+                    }
+                }
             )
-            Text(titre, color = TexteDoux, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            Text(titre, color = TexteDoux, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
+    }
+}
+
+/** v7.0 : Puce de sélection unifiée du Design System MonCoach (zéro violet Material3 par défaut). */
+@Composable
+fun PuceFiltreMonCoach(
+    texte: String,
+    selectionne: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icone: ImageVector? = null,
+    couleurActive: Color = AccentAplat,
+    texteSurActif: Color = TexteSurAccent
+) {
+    Row(
+        modifier
+            .heightIn(min = 36.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selectionne) couleurActive else Surface2)
+            .border(1.dp, if (selectionne) couleurActive else BordureFine, RoundedCornerShape(11.dp))
+            .clickable { onClick() }
+            .semantics { contentDescription = texte }
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        if (icone != null) {
+            Icon(
+                icone,
+                contentDescription = null,
+                tint = if (selectionne) texteSurActif else TexteDoux,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        Text(
+            texte,
+            color = if (selectionne) texteSurActif else TextePrincipal,
+            fontSize = 12.5.sp,
+            fontWeight = if (selectionne) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false
+        )
+    }
+}
+
+/** v7.0 : Formatage compact d'un tonnage cumulé (évite les casses « 2101 / 5 kg » sur 360 dp). */
+internal fun fmtTonnageCompact(kg: Double): String {
+    if (kg >= 10_000.0) {
+        val tonnes = "%.1f".format(java.util.Locale.FRENCH, kg / 1000.0)
+        val propre = if (tonnes.endsWith(",0")) tonnes.dropLast(2) else tonnes
+        return "$propre\u00A0t"
+    }
+    return "${formatMilliers(kg)}\u00A0kg"
+}
+
+/** v7.0 : Formatage fidèle des disques olympiques (préserve 1,25 kg au lieu d'arrondir à 1,3). */
+internal fun fmtDisqueKg(kg: Double): String {
+    val centiemes = kotlin.math.round(kg * 100.0).toInt()
+    return when {
+        centiemes % 100 == 0 -> "${centiemes / 100}"
+        centiemes % 10 == 0 -> "%.1f".format(java.util.Locale.FRENCH, kg)
+        else -> "%.2f".format(java.util.Locale.FRENCH, kg)
     }
 }
 

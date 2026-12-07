@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,10 +49,10 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Écran « Fin d'exercice » :
- * - Compare avec la DERNIÈRE séance réelle (`sortedByDescending`, correctif du bug `asReversed`).
- * - Prédiction RÉACTIVE en direct : toucher Trop facile / Parfait / Trop dur met à jour
- *   immédiatement l'objectif calculé pour la prochaine séance.
+ * Écran « Fin d'exercice » v7.0 :
+ * - Grille `chunked(3)` pour afficher proprement 4 ou 5 séries sur `360 dp`.
+ * - Prédiction RÉACTIVE en direct selon le ressenti touché.
+ * - Aperçu du prochain poste d'entraînement (« À suivre : … »).
  */
 @Composable
 internal fun EcranFinExercice(
@@ -61,6 +62,7 @@ internal fun EcranFinExercice(
     profil: Profil,
     historique: List<SeanceFaite>,
     dernierExercice: Boolean,
+    nomExerciceSuivant: String? = null,
     onSuivant: () -> Unit
 ) {
     val palette = MonCoachPalette
@@ -96,11 +98,11 @@ internal fun EcranFinExercice(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Box(
-            Modifier.size(110.dp).clip(CircleShape).background(AccentAplat)
+            Modifier.size(104.dp).clip(CircleShape).background(AccentAplat)
                 .graphicsLayer { scaleX = echelle; scaleY = echelle },
             contentAlignment = Alignment.Center
         ) {
-            Icon(IconeCoche, contentDescription = "Exercice terminé", tint = TexteSurAccent, modifier = Modifier.size(56.dp))
+            Icon(IconeCoche, contentDescription = "Exercice terminé", tint = TexteSurAccent, modifier = Modifier.size(52.dp))
         }
         Text(
             "${exo.nom} terminé",
@@ -108,41 +110,46 @@ internal fun EcranFinExercice(
             textAlign = TextAlign.Center
         )
         Text(
-            if (plan.dureeCibleSec != null) "${seriesFaites.size} séries · ${Durees.format(plan.dureeCibleSec)} par série"
-            else "${seriesFaites.size} séries · ${formatReposCourt(plan.reposSec)} de repos entre chaque",
+            if (plan.dureeCibleSec != null) "${seriesFaites.size} série${if (seriesFaites.size > 1) "s" else ""} · ${Durees.format(plan.dureeCibleSec)} par série"
+            else "${seriesFaites.size} série${if (seriesFaites.size > 1) "s" else ""} · ${formatReposCourt(plan.reposSec)} de repos entre chaque",
             color = palette.texteDoux, fontSize = 14.sp
         )
 
         if (seriesFaites.isNotEmpty()) {
             CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        seriesFaites.forEachIndexed { i, sf ->
-                            Box(
-                                Modifier.weight(1f)
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(palette.surface2)
-                                    .padding(horizontal = 6.dp, vertical = 10.dp)
-                            ) {
-                                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("SÉRIE ${i + 1}", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                                    Text(
-                                        when {
-                                            plan.dureeCibleSec != null -> Durees.format(sf.reps)
-                                            sf.poidsKg > 0 -> "${fmtKg(sf.poidsKg)} × ${sf.reps}"
-                                            else -> "× ${sf.reps}"
-                                        },
-                                        fontFamily = PoliceTitres, fontWeight = FontWeight.Bold, fontSize = 16.sp,
-                                        style = StyleTabulaire, color = palette.textePrincipal, maxLines = 1, softWrap = false
-                                    )
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    seriesFaites.withIndex().chunked(3).forEach { rangee ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rangee.forEach { (i, sf) ->
+                                Box(
+                                    Modifier.weight(1f)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.surface2)
+                                        .padding(horizontal = 6.dp, vertical = 10.dp)
+                                ) {
+                                    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("SÉRIE ${i + 1}", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                        Text(
+                                            when {
+                                                plan.dureeCibleSec != null -> Durees.format(sf.reps)
+                                                sf.poidsKg > 0 -> "${fmtKg(sf.poidsKg)} × ${sf.reps}"
+                                                else -> "× ${sf.reps}"
+                                            },
+                                            fontFamily = PoliceTitres, fontWeight = FontWeight.Bold, fontSize = 15.5.sp,
+                                            style = StyleTabulaire, color = palette.textePrincipal, maxLines = 1, softWrap = false
+                                        )
+                                    }
                                 }
+                            }
+                            if (seriesFaites.size > 3) {
+                                repeat(3 - rangee.size) { Spacer(Modifier.weight(1f)) }
                             }
                         }
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            if (volume > 0) "Volume total : ${formatMilliers(volume)} kg"
-                            else "Total : ${seriesFaites.sumOf { it.reps }} reps",
+                            if (volume > 0) "Volume total : ${formatMilliers(volume)}\u00A0kg"
+                            else "Total : ${seriesFaites.sumOf { it.reps }}\u00A0reps",
                             fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, color = palette.textePrincipal,
                             style = StyleTabulaire
                         )
@@ -169,7 +176,7 @@ internal fun EcranFinExercice(
                 ).forEach { (valeur, label) ->
                     val choisi = ressentiActuel == valeur
                     Box(
-                        Modifier.weight(1f).height(56.dp).clip(RoundedCornerShape(16.dp))
+                        Modifier.weight(1f).height(54.dp).clip(RoundedCornerShape(16.dp))
                             .background(if (choisi) palette.vertEnergie.copy(alpha = 0.16f) else palette.surface)
                             .border(if (choisi) 2.dp else 1.dp, if (choisi) AccentAplat else palette.bordureFine, RoundedCornerShape(16.dp))
                             .clickable { etat.ressentis[plan.exerciceId] = valeur },
@@ -183,8 +190,8 @@ internal fun EcranFinExercice(
 
         val cibleTexte = when {
             exo.aDuree -> Durees.format(prediction.repsCible)
-            prediction.chargeKg != null && prediction.chargeKg > 0 -> "${prediction.series}×${prediction.repsCible} à ${fmtKg(prediction.chargeKg)} kg"
-            else -> "${prediction.series}×${prediction.repsCible} reps"
+            prediction.chargeKg != null && prediction.chargeKg > 0 -> "${prediction.series}×${prediction.repsCible} à ${fmtKg(prediction.chargeKg)}\u00A0kg"
+            else -> "${prediction.series}×${prediction.repsCible}\u00A0reps"
         }
         CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
             Row(
@@ -207,11 +214,26 @@ internal fun EcranFinExercice(
             }
         }
 
-        BoutonPrincipal(
-            texte = if (dernierExercice) "Terminer la séance" else "Exercice suivant",
-            onClick = onSuivant,
-            modifier = Modifier.fillMaxWidth(),
-            hauteur = 64.dp
-        )
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (!dernierExercice && !nomExerciceSuivant.isNullOrBlank()) {
+                Text(
+                    "À suivre : $nomExerciceSuivant",
+                    color = palette.vertEnergie,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+            BoutonPrincipal(
+                texte = if (dernierExercice) "Terminer la séance" else "Exercice suivant",
+                onClick = onSuivant,
+                modifier = Modifier.fillMaxWidth(),
+                hauteur = 62.dp
+            )
+        }
     }
 }

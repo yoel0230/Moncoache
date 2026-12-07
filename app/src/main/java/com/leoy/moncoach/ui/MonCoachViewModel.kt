@@ -4,11 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.CheckInJour
+import com.leoy.moncoach.data.DefiFinisherDuo
 import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeSeance
 import com.leoy.moncoach.data.Pesee
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.RoutineFavorite
 import com.leoy.moncoach.data.SauvegardeJson
 import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
@@ -33,6 +36,10 @@ data class EtatUiMonCoach(
     val historique: List<SeanceFaite> = emptyList(),
     val autocollants: Map<String, Autocollant> = emptyMap(),
     val pesees: List<Pesee> = emptyList(),
+    val routinesFavorites: List<RoutineFavorite> = emptyList(),
+    val intentionPreventionId: String? = null,
+    val bonusCoopSemaine: Int = 0,
+    val duoFinisher: Pair<Pair<Profil, Profil>, DefiFinisherDuo>? = null,
     val familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
     val modeJour: ModeSeance = ModeSeance.SALLE,
     val checkInJour: CheckInJour = CheckInJour(),
@@ -63,6 +70,8 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         val historique = if (actif != null) store.chargerHistorique(actif.id) else emptyList()
         val autocollants = if (actif != null) store.chargerAutocollants(actif.id) else emptyMap()
         val pesees = if (actif != null) store.chargerPesees(actif.id) else emptyList()
+        val routines = if (actif != null) store.chargerRoutinesFavorites(actif.id) else emptyList()
+        val prevention = if (actif != null) store.intentionPrevention(actif.id) else null
         val modeJour = if (actif != null) store.modeDuJour(actif.id) ?: actif.modeParDefaut() else ModeSeance.SALLE
         val enCours = if (actif != null) store.chargerEnCours(actif.id) else null
         val famille = profils.map { it to store.chargerHistorique(it.id) }
@@ -72,6 +81,9 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             historique = historique,
             autocollants = autocollants,
             pesees = pesees,
+            routinesFavorites = routines,
+            intentionPreventionId = prevention,
+            bonusCoopSemaine = store.bonusCoopSemaine(),
             familleHistoriques = famille,
             modeJour = modeJour,
             coachVocal = store.coachVocalActif(),
@@ -91,6 +103,8 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         val hist = store.chargerHistorique(p.id)
         val stickers = store.chargerAutocollants(p.id)
         val pesees = store.chargerPesees(p.id)
+        val routines = store.chargerRoutinesFavorites(p.id)
+        val prevention = store.intentionPrevention(p.id)
         val mode = store.modeDuJour(p.id) ?: p.modeParDefaut()
         val enCours = store.chargerEnCours(p.id)
         _ui.update {
@@ -99,11 +113,14 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                 historique = hist,
                 autocollants = stickers,
                 pesees = pesees,
+                routinesFavorites = routines,
+                intentionPreventionId = prevention,
                 modeJour = mode,
                 checkInJour = CheckInJour(),
                 enCours = enCours,
                 seance = null,
                 seanceDuo = null,
+                duoFinisher = null,
                 montreSeanceLibre = false,
                 onglet = OngletApp.ACCUEIL,
                 selectionFaite = true,
@@ -201,6 +218,10 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     fun demarrerSeance(jour: JourProgramme) {
         val p = _ui.value.actif ?: return
         store.effacerEnCours(p.id)
+        val prevId = _ui.value.intentionPreventionId
+        if (prevId != null && jour.exercices.any { it.exerciceId == prevId }) {
+            store.definirIntentionPrevention(p.id, null)
+        }
         val etat = EtatSeance(jour)
         etat.autocollants = _ui.value.autocollants
         if (jour.exercices.isNotEmpty()) {
@@ -211,6 +232,7 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             it.copy(
                 enCours = null,
                 seance = etat,
+                intentionPreventionId = store.intentionPrevention(p.id),
                 onglet = OngletApp.SEANCE
             )
         }
@@ -405,12 +427,14 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         val histActif = if (actifId != null) store.chargerHistorique(actifId) else emptyList()
 
         if (duo.aTermine && duo.bTermine) {
+            val defi = Mentor.defiFinisherDuo(duo.profilA, duo.profilB)
             _ui.update {
                 it.copy(
                     profils = profils,
                     historique = histActif,
                     familleHistoriques = rechargerFamille(profils),
                     seanceDuo = null,
+                    duoFinisher = (duo.profilA to duo.profilB) to defi,
                     onglet = OngletApp.ACCUEIL
                 )
             }
@@ -427,7 +451,39 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     }
 
     fun abandonnerSeanceDuo() {
-        _ui.update { it.copy(seanceDuo = null, onglet = OngletApp.ACCUEIL) }
+        _ui.update { it.copy(seanceDuo = null, duoFinisher = null, onglet = OngletApp.ACCUEIL) }
+    }
+
+    fun ajouterRoutineFavorite(nom: String, exerciceIds: List<String>) {
+        val p = _ui.value.actif ?: return
+        store.ajouterRoutineFavorite(p.id, nom, exerciceIds)
+        _ui.update { it.copy(routinesFavorites = store.chargerRoutinesFavorites(p.id)) }
+    }
+
+    fun supprimerRoutineFavorite(routineId: String) {
+        val p = _ui.value.actif ?: return
+        store.supprimerRoutineFavorite(p.id, routineId)
+        _ui.update { it.copy(routinesFavorites = store.chargerRoutinesFavorites(p.id)) }
+    }
+
+    fun programmerPrevention(exerciceId: String?) {
+        val p = _ui.value.actif ?: return
+        store.definirIntentionPrevention(p.id, exerciceId)
+        _ui.update { it.copy(intentionPreventionId = store.intentionPrevention(p.id)) }
+    }
+
+    fun validerFinisherDuo() {
+        store.enregistrerBonusCoopDuo()
+        _ui.update {
+            it.copy(
+                duoFinisher = null,
+                bonusCoopSemaine = store.bonusCoopSemaine()
+            )
+        }
+    }
+
+    fun fermerFinisherDuo() {
+        _ui.update { it.copy(duoFinisher = null) }
     }
 
     fun exporterJson(): String = SauvegardeJson.exporter(store.registre)

@@ -25,8 +25,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -56,6 +54,7 @@ import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.EnergieJour
 import com.leoy.moncoach.data.EquilibrePostural
+import com.leoy.moncoach.data.Exercice
 import com.leoy.moncoach.data.Groupe
 import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.Moteur
@@ -74,9 +73,10 @@ fun CarteCheckInBioMentor(
     checkIn: CheckInJour,
     onChange: (CheckInJour) -> Unit,
     noteAdaptation: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialementOuvert: Boolean = false
 ) {
-    var ouvert by remember { mutableStateOf(false) }
+    var ouvert by remember { mutableStateOf(initialementOuvert) }
     val p = MonCoachPalette
 
     CarteMonCoach(modifier = modifier.fillMaxWidth()) {
@@ -84,9 +84,13 @@ fun CarteCheckInBioMentor(
             Row(
                 Modifier.fillMaxWidth().clickable { ouvert = !ouvert },
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
                     Icon(IconeEtincelle, contentDescription = null, tint = p.vertEnergie, modifier = Modifier.size(18.dp))
                     Column {
                         Text("Check-in Bio-Mentor", style = MaterialTheme.typography.titleSmall, color = p.textePrincipal)
@@ -102,7 +106,7 @@ fun CarteCheckInBioMentor(
                 }
                 Pastille(
                     texte = if (ouvert) "Fermer" else if (checkIn.isNeutre()) "Adapter" else "Actif",
-                    couleur = if (checkIn.isNeutre()) p.texteDoux else p.vertEnergie
+                    couleur = if (checkIn.isNeutre() && !ouvert) p.texteDoux else p.vertEnergie
                 )
             }
 
@@ -162,14 +166,12 @@ fun CarteCheckInBioMentor(
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         listOf("dos" to "Dos", "genoux" to "Genoux", "epaules" to "Épaules", "poignets" to "Poignets").forEach { (cle, lib) ->
                             val sel = checkIn.geneZone == cle
-                            FilterChip(
-                                selected = sel,
+                            PuceFiltreMonCoach(
+                                texte = lib,
+                                selectionne = sel,
                                 onClick = { onChange(checkIn.copy(geneZone = if (sel) null else cle)) },
-                                label = { Text(lib, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = p.orangeAccent.copy(alpha = 0.20f),
-                                    selectedLabelColor = p.orangeAccent
-                                )
+                                couleurActive = p.orangeAccent,
+                                texteSurActif = Color(0xFF1A0E02)
                             )
                         }
                     }
@@ -273,7 +275,7 @@ fun VisualiseurDisques(chargeKg: Double, modifier: Modifier = Modifier) {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                fmtKg(d),
+                                fmtDisqueKg(d),
                                 color = TexteSurAccent,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
@@ -290,7 +292,8 @@ fun VisualiseurDisques(chargeKg: Double, modifier: Modifier = Modifier) {
 }
 
 /**
- * Jumeau Anatomique interactif (Canvas) : carte de fraîcheur 72h + volume effectif + équilibre Push/Pull.
+ * Jumeau Anatomique interactif v7.0 (Canvas Face / Dos basculable) :
+ * carte de fraîcheur 72h + volume effectif + équilibre Push/Pull + Contrat Prévention 1-Tap.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -299,10 +302,14 @@ fun CarteJumeauAnatomique(
     volumeEffectif: Map<Groupe, Double>,
     equilibre: EquilibrePostural,
     historique: List<SeanceFaite>,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    exoCorrectifTirage: Exercice? = null,
+    preventionActiveId: String? = null,
+    onProgrammerPrevention: ((String?) -> Unit)? = null
 ) {
     val p = MonCoachPalette
     var groupeSelectionne by remember { mutableStateOf(Groupe.PECTORAUX) }
+    var vueDos by remember { mutableStateOf(false) }
 
     fun couleurPour(g: Groupe): Color {
         val f = fraicheur[g] ?: 100
@@ -317,57 +324,112 @@ fun CarteJumeauAnatomique(
     CarteMonCoach(modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Text("Jumeau anatomique", style = MaterialTheme.typography.titleSmall)
-                Text("Récupération 72 h", color = p.texteTertiaire, fontSize = 11.5.sp)
+                Column(Modifier.weight(1f)) {
+                    Text("Jumeau anatomique", style = MaterialTheme.typography.titleSmall)
+                    Text("Récupération 72 h", color = p.texteTertiaire, fontSize = 11.5.sp)
+                }
+                Row(
+                    Modifier.clip(RoundedCornerShape(10.dp)).background(p.surface2)
+                        .border(1.dp, p.bordureFine, RoundedCornerShape(10.dp)).padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    listOf(false to "Face", true to "Dos").forEach { (estDos, lib) ->
+                        val act = vueDos == estDos
+                        Box(
+                            Modifier.clip(RoundedCornerShape(8.dp))
+                                .background(if (act) AccentAplat else Color.Transparent)
+                                .clickable { vueDos = estDos }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                lib,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (act) TexteSurAccent else p.texteDoux
+                            )
+                        }
+                    }
+                }
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Silhouette vectorielle Canvas
-                Canvas(Modifier.size(width = 116.dp, height = 148.dp)) {
+                // Silhouette anatomique organique Face / Dos en capsules proportionnées
+                Canvas(Modifier.size(width = 118.dp, height = 160.dp)) {
                     val w = size.width
                     val h = size.height
-                    // Tête
+                    // Contour tête & cou
                     drawCircle(
-                        color = p.texteTertiaire.copy(alpha = 0.45f),
+                        color = p.texteTertiaire.copy(alpha = 0.55f),
                         radius = w * 0.095f,
-                        center = Offset(w * 0.50f, h * 0.11f),
+                        center = Offset(w * 0.50f, h * 0.09f),
                         style = Stroke(width = 2.dp.toPx())
                     )
-                    fun zone(g: Groupe, x: Float, y: Float, zw: Float, zh: Float) {
+                    drawRoundRect(
+                        color = p.texteTertiaire.copy(alpha = 0.30f),
+                        topLeft = Offset(w * 0.45f, h * 0.16f),
+                        size = Size(w * 0.10f, h * 0.045f),
+                        cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                    )
+
+                    fun capsule(g: Groupe, x: Float, y: Float, zw: Float, zh: Float, rx: Float = 12f) {
                         val sel = groupeSelectionne == g
                         val c = couleurPour(g)
+                        val rPx = rx.dp.toPx()
                         drawRoundRect(
-                            color = c.copy(alpha = if (sel) 0.95f else 0.65f),
+                            color = c.copy(alpha = if (sel) 0.96f else 0.62f),
                             topLeft = Offset(w * x, h * y),
                             size = Size(w * zw, h * zh),
-                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                            cornerRadius = CornerRadius(rPx, rPx)
                         )
                         if (sel) {
                             drawRoundRect(
                                 color = p.textePrincipal,
                                 topLeft = Offset(w * x, h * y),
                                 size = Size(w * zw, h * zh),
-                                cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
+                                cornerRadius = CornerRadius(rPx, rPx),
                                 style = Stroke(width = 1.8.dp.toPx())
                             )
                         }
                     }
-                    // Épaules
-                    zone(Groupe.EPAULES, 0.16f, 0.23f, 0.14f, 0.12f)
-                    zone(Groupe.EPAULES, 0.70f, 0.23f, 0.14f, 0.12f)
-                    // Pectoraux
-                    zone(Groupe.PECTORAUX, 0.33f, 0.23f, 0.34f, 0.14f)
-                    // Bras
-                    zone(Groupe.BRAS, 0.13f, 0.37f, 0.11f, 0.22f)
-                    zone(Groupe.BRAS, 0.76f, 0.37f, 0.11f, 0.22f)
-                    // Dos (ailes dorsales latérales)
-                    zone(Groupe.DOS, 0.26f, 0.38f, 0.08f, 0.18f)
-                    zone(Groupe.DOS, 0.66f, 0.38f, 0.08f, 0.18f)
-                    // Abdos
-                    zone(Groupe.ABDOS, 0.36f, 0.39f, 0.28f, 0.19f)
-                    // Jambes
-                    zone(Groupe.JAMBES, 0.31f, 0.61f, 0.16f, 0.34f)
-                    zone(Groupe.JAMBES, 0.53f, 0.61f, 0.16f, 0.34f)
+
+                    // Deltoïdes (visibles Face & Dos)
+                    capsule(Groupe.EPAULES, 0.17f, 0.205f, 0.14f, 0.105f, 14f)
+                    capsule(Groupe.EPAULES, 0.69f, 0.205f, 0.14f, 0.105f, 14f)
+                    // Bras + Avant-bras (biceps/triceps + avant-bras fuselés)
+                    capsule(Groupe.BRAS, 0.13f, 0.32f, 0.11f, 0.13f, 10f)
+                    capsule(Groupe.BRAS, 0.76f, 0.32f, 0.11f, 0.13f, 10f)
+                    capsule(Groupe.BRAS, 0.11f, 0.46f, 0.095f, 0.115f, 9f)
+                    capsule(Groupe.BRAS, 0.795f, 0.46f, 0.095f, 0.115f, 9f)
+
+                    if (!vueDos) {
+                        // FACE : Pectoraux jumeaux + Sangle abdominale + Quadriceps + Mollets
+                        capsule(Groupe.PECTORAUX, 0.32f, 0.21f, 0.17f, 0.125f, 10f)
+                        capsule(Groupe.PECTORAUX, 0.51f, 0.21f, 0.17f, 0.125f, 10f)
+                        capsule(Groupe.ABDOS, 0.365f, 0.35f, 0.27f, 0.20f, 11f)
+                        // Ligne médiane abdos subtile
+                        drawLine(
+                            color = p.surface.copy(alpha = 0.55f),
+                            start = Offset(w * 0.50f, h * 0.36f),
+                            end = Offset(w * 0.50f, h * 0.54f),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    } else {
+                        // DOS : Trapèzes / Grands dorsaux en V + Lombaires
+                        capsule(Groupe.DOS, 0.29f, 0.205f, 0.42f, 0.15f, 14f)
+                        capsule(Groupe.DOS, 0.34f, 0.365f, 0.32f, 0.175f, 12f)
+                        drawLine(
+                            color = p.surface.copy(alpha = 0.55f),
+                            start = Offset(w * 0.50f, h * 0.21f),
+                            end = Offset(w * 0.50f, h * 0.53f),
+                            strokeWidth = 1.5.dp.toPx()
+                        )
+                    }
+
+                    // Cuisses + Mollets anatomiques
+                    capsule(Groupe.JAMBES, 0.31f, 0.575f, 0.17f, 0.215f, 12f)
+                    capsule(Groupe.JAMBES, 0.52f, 0.575f, 0.17f, 0.215f, 12f)
+                    capsule(Groupe.JAMBES, 0.33f, 0.805f, 0.135f, 0.165f, 10f)
+                    capsule(Groupe.JAMBES, 0.535f, 0.805f, 0.135f, 0.165f, 10f)
                 }
 
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -386,13 +448,13 @@ fun CarteJumeauAnatomique(
                         style = StyleTabulaire
                     )
                     Text(
-                        "Volume effectif 7 j : ${"%.1f".format(vSel)} séries (secondaires incluses)",
+                        "Volume effectif 7 j : ${"%.1f".format(java.util.Locale.FRENCH, vSel)} séries (secondaires incluses)",
                         color = p.texteDoux,
                         fontSize = 12.sp
                     )
                     if (meilleur1RM != null && meilleur1RM > 0.0) {
                         Text(
-                            "Pic 1RM estimé : ${fmtKg(meilleur1RM)} kg",
+                            "Pic 1RM estimé : ${fmtKg(meilleur1RM)}\u00A0kg",
                             color = p.textePrincipal,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 12.5.sp,
@@ -410,34 +472,70 @@ fun CarteJumeauAnatomique(
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Anatomie.GROUPES_ANATOMIQUES.forEach { g ->
                     val sel = g == groupeSelectionne
-                    FilterChip(
-                        selected = sel,
-                        onClick = { groupeSelectionne = g },
-                        label = { Text(g.label, fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = AccentAplat,
-                            selectedLabelColor = TexteSurAccent
-                        )
+                    PuceFiltreMonCoach(
+                        texte = g.label,
+                        selectionne = sel,
+                        onClick = {
+                            groupeSelectionne = g
+                            if (g == Groupe.DOS) vueDos = true
+                            else if (g == Groupe.PECTORAUX || g == Groupe.ABDOS) vueDos = false
+                        }
                     )
                 }
             }
 
-            // Équilibre Tirage / Poussée
+            // Équilibre Tirage / Poussée + Contrat Prévention 1-Tap
+            val deficitTirage = equilibre.statut == "Déficit de tirage"
             Box(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
-                    .background(p.surface2).padding(10.dp)
+                    .background(p.surface2).padding(12.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Équilibre Tirage / Poussée (30 j)", fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp, color = p.textePrincipal)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            equilibre.statut,
-                            color = if (equilibre.statut == "Déficit de tirage") p.orangeAccent else p.vertEnergie,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.5.sp
+                            "Équilibre Tirage / Poussée (30 j)",
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.5.sp,
+                            color = p.textePrincipal,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Pastille(
+                            texte = equilibre.statut,
+                            couleur = if (deficitTirage) p.orangeAccent else p.vertEnergie
                         )
                     }
                     Text(equilibre.conseil, color = p.texteDoux, fontSize = 12.sp)
+                    if (deficitTirage && exoCorrectifTirage != null && onProgrammerPrevention != null) {
+                        val dejaActif = preventionActiveId == exoCorrectifTirage.id
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (dejaActif) p.vertEnergie.copy(alpha = 0.16f) else AccentAplat)
+                                .border(
+                                    1.dp,
+                                    if (dejaActif) p.vertEnergie else AccentAplat,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    onProgrammerPrevention(if (dejaActif) null else exoCorrectifTirage.id)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                if (dejaActif) "✓ Prévention programmée : +2 séries ${exoCorrectifTirage.nom} (toucher pour annuler)"
+                                else "+ Programmer 2 séries de ${exoCorrectifTirage.nom} à ma prochaine séance",
+                                color = if (dejaActif) p.vertEnergie else TexteSurAccent,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -460,17 +558,32 @@ fun CarteQueteTribu(quete: QueteFamiliale, modifier: Modifier = Modifier) {
     val p = MonCoachPalette
     CarteMonCoach(modifier = modifier.fillMaxWidth(), couleur = p.surface2) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
                     Icon(IconeTrophee, contentDescription = null, tint = p.orangeAccent, modifier = Modifier.size(18.dp))
-                    Text("Quête de la tribu · ${quete.rang}", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = p.textePrincipal)
+                    Text(
+                        "Quête de la tribu · ${quete.rang}",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.5.sp,
+                        color = p.textePrincipal
+                    )
                 }
                 Text(
                     "${quete.faitesSemaine} / ${quete.objectifSemaine}",
                     fontFamily = PoliceTitres,
                     fontWeight = FontWeight.Bold,
                     color = p.vertEnergie,
-                    style = StyleTabulaire
+                    style = StyleTabulaire,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
             LinearProgressIndicator(

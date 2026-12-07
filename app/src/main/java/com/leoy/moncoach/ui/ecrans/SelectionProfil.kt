@@ -109,66 +109,88 @@ fun EcranSelectionProfils(
     var aConfirmerSuppression by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
-        // v4.2.2 (insets) : écran plein écran HORS Scaffold principal —
-        // systemBarsPadding() garde la liste hors des barres système.
-        modifier = Modifier.fillMaxSize().systemBarsPadding().padding(16.dp),
+        modifier = Modifier.fillMaxSize().background(Fond).systemBarsPadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
-            Text("Qui s'entraîne aujourd'hui ?", style = MaterialTheme.typography.headlineLarge)
+            Text("Qui s'entraîne aujourd'hui ?", style = MaterialTheme.typography.headlineLarge, color = TextePrincipal)
             Text("Chaque profil a son programme, ses séries et ses progrès — rien ne se mélange.", color = TexteDoux, fontSize = 13.sp)
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(8.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onRetour != null) {
-                    OutlinedButton(onClick = onRetour) { Text("Retour") }
+                    PuceFiltreMonCoach(texte = "← Retour", selectionne = false, onClick = onRetour)
                 }
-                OutlinedButton(onClick = { gestion = !gestion; aConfirmerSuppression = null }) {
-                    Text(if (gestion) "Terminé" else "Gérer les profils")
-                }
+                PuceFiltreMonCoach(
+                    texte = if (gestion) "Terminé" else "Gérer les profils",
+                    selectionne = gestion,
+                    onClick = { gestion = !gestion; aConfirmerSuppression = null }
+                )
             }
         }
         items(profils, key = { it.id }) { p ->
             CarteModerne(modifier = Modifier.fillMaxWidth().clickable(enabled = !gestion) { onChoisir(p) }) {
-                Row(
-                    Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    AvatarProfil(p, taille = 64.dp)
-                    Column(Modifier.weight(1f)) {
-                        Text(p.nomAffiche(), fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-                        Text(
-                            "${p.age?.toString() ?: "—"} ans — ${p.trancheAge().label}" +
-                                if (p.trancheAge() == TrancheAge.JUNIOR) " — avec un adulte" else "",
-                            color = TexteDoux, fontSize = 13.sp
-                        )
-                        Text(
-                            "${p.objectif.label} — ${p.joursParSemaine} j/sem. — ${p.equipement.label}",
-                            color = TexteDoux, fontSize = 12.sp
-                        )
-                    }
-                }
-                if (gestion) {
+                Column(Modifier.fillMaxWidth()) {
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        OutlinedButton(onClick = { onModifier(p) }, modifier = Modifier.weight(1f)) { Text("Modifier") }
-                        when {
-                            profils.size <= 1 -> OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
-                                Text("Dernier profil")
+                        AvatarProfil(p, taille = 60.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(p.nomAffiche(), fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = TextePrincipal)
+                                Pastille(
+                                    texte = p.trancheAge().label,
+                                    couleur = if (p.trancheAge() == TrancheAge.JUNIOR) OrangeAccent else VertEnergie
+                                )
                             }
-                            aConfirmerSuppression == p.id -> Button(
-                                onClick = { onSupprimer(p); aConfirmerSuppression = null },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Confirmer la suppression") }
-                            else -> OutlinedButton(
-                                onClick = { aConfirmerSuppression = p.id },
-                                modifier = Modifier.weight(1f)
-                            ) { Text("Supprimer") }
+                            Text(
+                                "${p.age?.toString() ?: "—"}\u00A0ans" +
+                                    if (p.trancheAge() == TrancheAge.JUNIOR) " · avec un adulte" else "",
+                                color = TexteDoux, fontSize = 13.sp
+                            )
+                            Text(
+                                "${p.objectif.label} · ${p.joursParSemaine}\u00A0j/sem. · ${p.equipement.label}",
+                                color = TexteDoux, fontSize = 12.sp
+                            )
                         }
                     }
-                    Spacer(Modifier.height(8.dp))
+                    if (gestion) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            BoutonSecondaire(
+                                texte = "Modifier",
+                                onClick = { onModifier(p) },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 44.dp
+                            )
+                            when {
+                                profils.size <= 1 -> BoutonSecondaire(
+                                    texte = "Dernier profil",
+                                    onClick = {},
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 44.dp,
+                                    couleurTexte = TexteTertiaire
+                                )
+                                aConfirmerSuppression == p.id -> BoutonSecondaire(
+                                    texte = "Confirmer suppression",
+                                    onClick = { onSupprimer(p); aConfirmerSuppression = null },
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 44.dp,
+                                    couleurTexte = OrangeAccent
+                                )
+                                else -> BoutonSecondaire(
+                                    texte = "Supprimer",
+                                    onClick = { aConfirmerSuppression = p.id },
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 44.dp,
+                                    couleurTexte = OrangeAccent
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }

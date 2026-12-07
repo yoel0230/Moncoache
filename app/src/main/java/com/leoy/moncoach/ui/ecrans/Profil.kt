@@ -4,8 +4,10 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,13 +16,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -29,6 +27,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -36,14 +35,29 @@ import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
-import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.Gamification
+import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.StyleMentor
 
 @Composable
+private fun TuileIdentite(etiquette: String, valeur: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface2)
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(etiquette.uppercase(), color = TexteTertiaire, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            Text(valeur, color = TextePrincipal, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+@Composable
 fun EcranProfil(
-    profil: ProfilSnapshotAlias,
+    profil: Profil,
     historique: List<SeanceFaite>,
     autocollants: Map<String, Autocollant>,
     plusieursProfils: Boolean,
@@ -61,8 +75,8 @@ fun EcranProfil(
     val versionNom = remember(context) {
         try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "6.0.0"
-        } catch (_: Exception) { "6.0.0" }
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "7.0.0"
+        } catch (_: Exception) { "7.0.0" }
     }
     var confirmeEffacement by remember { mutableStateOf(false) }
     var montreAPropos by remember { mutableStateOf(false) }
@@ -94,7 +108,10 @@ fun EcranProfil(
                     it.bufferedReader(Charsets.UTF_8).readText()
                 } ?: ""
                 onImporterJson(contenu)
-                    .onSuccess { nb -> statutSauvegarde = "$nb profil(s) et historique(s) restauré(s) !" }
+                    .onSuccess { nb ->
+                        val s = if (nb > 1) "s" else ""
+                        statutSauvegarde = "$nb profil$s et historique$s restauré$s !"
+                    }
                     .onFailure { e -> statutSauvegarde = "Fichier invalide : ${e.message ?: "format incorrect"}" }
             } catch (e: Exception) {
                 statutSauvegarde = "Échec de lecture : ${e.message ?: "erreur inconnue"}"
@@ -108,43 +125,60 @@ fun EcranProfil(
     ) {
         item {
             Text("Profil et réglages", style = MaterialTheme.typography.headlineLarge)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                AvatarProfil(profil, taille = 64.dp)
-                Column {
-                    Text(profil.nomAffiche(), fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                    Text(
-                        "${profil.age?.toString() ?: "—"} ans — ${profil.trancheAge().label}",
-                        color = TexteDoux, fontSize = 14.sp
+            Spacer(Modifier.height(10.dp))
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        AvatarProfil(profil, taille = 60.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(profil.nomAffiche(), fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = TextePrincipal)
+                            val poidsStr = profil.poidsKg?.let { "${fmtKg(it)}\u00A0kg" } ?: "—"
+                            Text(
+                                "${profil.age?.toString() ?: "—"}\u00A0ans · ${profil.trancheAge().label} · $poidsStr",
+                                color = TexteDoux,
+                                fontSize = 13.5.sp
+                            )
+                            if (profil.estJunior()) {
+                                val nbEtoiles = Gamification.etoiles(historique)
+                                Text(
+                                    "★ $nbEtoiles étoile${if (nbEtoiles > 1) "s" else ""} · ${Gamification.niveauJunior(nbEtoiles)}",
+                                    color = OrangeAccent,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                        PuceFiltreMonCoach(texte = "Éditer", selectionne = false, onClick = onModifier)
+                    }
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TuileIdentite("Objectif", profil.objectif.label, Modifier.weight(1f))
+                        TuileIdentite("Niveau", profil.niveau.label, Modifier.weight(1f))
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        TuileIdentite("Fréquence", "${profil.joursParSemaine} j / semaine", Modifier.weight(1f))
+                        TuileIdentite("Lieu habituel", profil.equipement.label, Modifier.weight(1f))
+                    }
+                    val equipMaison = listOfNotNull(
+                        if (profil.veloStationnaire) "vélo stationnaire" else null,
+                        if (profil.barreFixe) "barre fixe" else null
                     )
-                    if (profil.estJunior()) {
+                    if (equipMaison.isNotEmpty()) {
                         Text(
-                            "★ ${Gamification.etoiles(historique)} étoiles — niveau ${Gamification.niveauJunior(Gamification.etoiles(historique))}",
-                            color = OrangeAccent, fontWeight = FontWeight.Bold, fontSize = 14.sp
+                            "Équipements maison actifs : ${equipMaison.joinToString(", ")}",
+                            color = VertEnergie,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                 }
             }
         }
-        item {
-            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Objectif : ${profil.objectif.label}")
-                    Text("Niveau : ${profil.niveau.label}")
-                    Text("Lieu habituel : ${profil.equipement.label}")
-                    Text(
-                        "Équipements à la maison : " + listOfNotNull(
-                            if (profil.veloStationnaire) "vélo stationnaire" else null,
-                            if (profil.barreFixe) "barre fixe" else null
-                        ).joinToString(", ").ifBlank { "aucun" } +
-                            if (profil.equipement == Equipement.SALLE) " (vélo et barre fixe inclus à la salle)" else ""
-                    )
-                    Text("Fréquence : ${profil.joursParSemaine} jours par semaine")
-                    Text("Âge : ${profil.age?.toString() ?: "—"} ans")
-                    Text("Poids corporel : ${profil.poidsKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "—"} kg")
-                }
-            }
-        }
+
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,29 +186,60 @@ fun EcranProfil(
                     if (profil.estJunior()) {
                         Text(
                             "Mode Junior actif : Capitaine Explorateur veille automatiquement sur tes séances (technique d'abord, encouragements ludiques).",
-                            color = TexteDoux, fontSize = 13.sp
+                            color = TexteDoux,
+                            fontSize = 13.sp
                         )
                     } else {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(StyleMentor.values().toList()) { s ->
-                                FilterChip(
-                                    selected = profil.styleMentor == s,
-                                    onClick = { onStyleMentorChange(s) },
-                                    label = { Text(s.label) }
-                                )
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            StyleMentor.values().filter { it != StyleMentor.EXPLORATEUR }.forEach { s ->
+                                val sel = profil.styleMentor == s
+                                Row(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(if (sel) VertEnergie.copy(alpha = 0.14f) else Surface2)
+                                        .clickable { onStyleMentorChange(s) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            s.label,
+                                            fontWeight = FontWeight.Bold,
+                                            fontSize = 13.5.sp,
+                                            color = if (sel) VertEnergie else TextePrincipal
+                                        )
+                                        Text(s.description, color = TexteDoux, fontSize = 12.sp)
+                                    }
+                                    if (sel) {
+                                        Pastille("Actif", couleur = VertEnergie)
+                                    }
+                                }
                             }
                         }
-                        Text(profil.styleMentor.description, color = TexteDoux, fontSize = 13.sp)
                     }
                 }
             }
         }
+
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { montreCalculsMoteur = !montreCalculsMoteur }) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Comment le moteur calcule tes séances", fontWeight = FontWeight.Bold, color = VertEnergie)
-                        Text(if (montreCalculsMoteur) "Masquer" else "Voir", color = TexteDoux, fontSize = 12.5.sp)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Comment le moteur calcule tes séances",
+                            fontWeight = FontWeight.Bold,
+                            color = VertEnergie,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Pastille(
+                            texte = if (montreCalculsMoteur) "▴ Fermer" else "▾ Voir",
+                            couleur = if (montreCalculsMoteur) VertEnergie else TexteDoux
+                        )
                     }
                     AnimatedVisibility(visible = montreCalculsMoteur) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -187,12 +252,25 @@ fun EcranProfil(
                 }
             }
         }
+
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { montreSecuriteAge = !montreSecuriteAge }) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Sécurité par âge, Junior & minuteurs", fontWeight = FontWeight.Bold, color = VertEnergie)
-                        Text(if (montreSecuriteAge) "Masquer" else "Voir", color = TexteDoux, fontSize = 12.5.sp)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Sécurité par âge, Junior & minuteurs",
+                            fontWeight = FontWeight.Bold,
+                            color = VertEnergie,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Pastille(
+                            texte = if (montreSecuriteAge) "▴ Fermer" else "▾ Voir",
+                            couleur = if (montreSecuriteAge) VertEnergie else TexteDoux
+                        )
                     }
                     AnimatedVisibility(visible = montreSecuriteAge) {
                         Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
@@ -205,6 +283,7 @@ fun EcranProfil(
                 }
             }
         }
+
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -221,29 +300,40 @@ fun EcranProfil(
                 }
             }
         }
+
         if (profil.exercicesExclus.isNotEmpty()) {
             item {
                 CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Exercices que tu ne veux plus voir", fontWeight = FontWeight.Bold, color = VertEnergie)
                         profil.exercicesExclus.forEach { exoId ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                                Text(Bibliotheque.nomOuInconnu(exoId), fontSize = 14.sp)
-                                OutlinedButton(onClick = { onRestaurerExclusion(exoId) }) { Text("Reproposer") }
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(Bibliotheque.nomOuInconnu(exoId), fontSize = 14.sp, modifier = Modifier.weight(1f))
+                                PuceFiltreMonCoach(
+                                    texte = "Reproposer",
+                                    selectionne = false,
+                                    onClick = { onRestaurerExclusion(exoId) }
+                                )
                             }
                         }
                     }
                 }
             }
         }
+
         if (Autocollants.concerne(profil)) {
             sectionAlbum(profil, autocollants)
         }
+
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Sauvegarde souveraine (JSON)", fontWeight = FontWeight.Bold, color = VertEnergie)
-                    Text("Exporte ou restaure tous tes profils et historiques en un fichier local, sans compte ni serveur.", fontSize = 12.5.sp, color = TexteDoux)
+                    Text("Exporte ou restaure tous tes profils, routines et historiques en un fichier local, sans compte ni serveur.", fontSize = 12.5.sp, color = TexteDoux)
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BoutonSecondaire(
                             texte = "Exporter",
@@ -264,34 +354,39 @@ fun EcranProfil(
                 }
             }
         }
+
         item {
-            BoutonPrincipal(
-                texte = if (plusieursProfils) "Changer de profil" else "Voir les profils",
-                onClick = onChangerProfil, modifier = Modifier.fillMaxWidth()
-            )
-            Spacer(Modifier.height(8.dp))
-            BoutonSecondaire(texte = "Ajouter un profil", onClick = onAjouterProfil, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            BoutonSecondaire(texte = "Modifier ce profil", onClick = onModifier, modifier = Modifier.fillMaxWidth())
-            Spacer(Modifier.height(8.dp))
-            if (!confirmeEffacement) {
-                BoutonSecondaire(
-                    texte = "Effacer l'historique de CE profil",
-                    onClick = { confirmeEffacement = true }, modifier = Modifier.fillMaxWidth(),
-                    couleurTexte = OrangeAccent
-                )
-            } else {
-                Button(onClick = { onEffacerHistorique(); confirmeEffacement = false }, modifier = Modifier.fillMaxWidth()) {
-                    Text("Confirmer l'effacement")
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("Profils de la famille", fontWeight = FontWeight.Bold, color = TextePrincipal)
+                    BoutonPrincipal(
+                        texte = if (plusieursProfils) "Changer de profil" else "Gérer les profils",
+                        onClick = onChangerProfil,
+                        modifier = Modifier.fillMaxWidth(),
+                        hauteur = 54.dp
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoutonSecondaire(
+                            texte = "+ Ajouter un profil",
+                            onClick = onAjouterProfil,
+                            modifier = Modifier.weight(1f),
+                            hauteur = 46.dp
+                        )
+                        BoutonSecondaire(
+                            texte = "À propos",
+                            onClick = { montreAPropos = !montreAPropos },
+                            modifier = Modifier.weight(0.8f),
+                            hauteur = 46.dp
+                        )
+                    }
                 }
-                OutlinedButton(onClick = { confirmeEffacement = false }, modifier = Modifier.fillMaxWidth()) { Text("Annuler") }
             }
-            Spacer(Modifier.height(8.dp))
-            BoutonSecondaire(texte = "À propos", onClick = { montreAPropos = !montreAPropos }, modifier = Modifier.fillMaxWidth())
-            if (montreAPropos) {
-                Spacer(Modifier.height(8.dp))
+        }
+
+        if (montreAPropos) {
+            item {
                 CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("MonCoach $versionNom", fontWeight = FontWeight.Bold, color = VertEnergie)
                         Text("MonCoach fonctionne 100 % hors-ligne : aucun compte, aucun envoi de données. Chaque profil (parents et enfants) garde ses données séparées, sur l'appareil seulement.", fontSize = 13.sp)
                         Text(
@@ -310,7 +405,43 @@ fun EcranProfil(
                 }
             }
         }
+
+        item {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Zone sensible", fontWeight = FontWeight.Bold, color = OrangeAccent, fontSize = 13.5.sp)
+                    if (!confirmeEffacement) {
+                        BoutonSecondaire(
+                            texte = "Effacer l'historique de ${profil.nomAffiche()}",
+                            onClick = { confirmeEffacement = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            hauteur = 46.dp,
+                            couleurTexte = OrangeAccent
+                        )
+                    } else {
+                        Text(
+                            "Cette action supprimera uniquement les séances enregistrées de ${profil.nomAffiche()}.",
+                            color = TexteDoux,
+                            fontSize = 12.5.sp
+                        )
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BoutonSecondaire(
+                                texte = "Confirmer",
+                                onClick = { onEffacerHistorique(); confirmeEffacement = false },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 46.dp,
+                                couleurTexte = OrangeAccent
+                            )
+                            BoutonSecondaire(
+                                texte = "Annuler",
+                                onClick = { confirmeEffacement = false },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 46.dp
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
-
-private typealias ProfilSnapshotAlias = com.leoy.moncoach.data.Profil

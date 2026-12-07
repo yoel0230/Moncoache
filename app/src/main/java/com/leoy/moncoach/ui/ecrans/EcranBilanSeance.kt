@@ -1,5 +1,10 @@
 package com.leoy.moncoach.ui
 
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,8 +42,11 @@ import com.leoy.moncoach.data.SeanceFaite
 import kotlinx.coroutines.delay
 
 /**
- * Écran de fin de séance : Debrief Mentor, records personnels, détection de plateau
- * et étirements de retour au calme guidés au minuteur (30 s).
+ * Écran de fin de séance v7.0 :
+ * - KPIs alignés sur 1 seule ligne (zéro escalier « 2 / 430 / kg »).
+ * - Debrief Mentor, records personnels, détection de plateau.
+ * - Étirements de retour au calme guidés au minuteur (30 s).
+ * - Carte Souvenir Dark Gym (export PNG hors-ligne + partage Android hors Junior).
  */
 @Composable
 internal fun EcranBilanSeance(
@@ -47,6 +56,7 @@ internal fun EcranBilanSeance(
     onAlerterFinEtirement: () -> Unit,
     onTerminee: (SeanceFaite) -> Unit
 ) {
+    val context = LocalContext.current
     val palette = MonCoachPalette
     val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
     val volume = etat.logs.sumOf { it.reps * it.poidsKg }
@@ -66,6 +76,23 @@ internal fun EcranBilanSeance(
     var etirementActifId by remember { mutableStateOf<String?>(null) }
     var etirementRestant by remember { mutableStateOf(30) }
     var etirementsFaits by remember { mutableStateOf(emptySet<String>()) }
+    var statutCarte by remember { mutableStateOf<String?>(null) }
+
+    val savePngLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("image/png")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                statutCarte = "Carte souvenir PNG enregistrée !"
+            } catch (e: Exception) {
+                statutCarte = "Erreur d'enregistrement : ${e.message ?: "inconnue"}"
+            }
+        }
+    }
 
     LaunchedEffect(etirementActifId) {
         val id = etirementActifId ?: return@LaunchedEffect
@@ -80,16 +107,16 @@ internal fun EcranBilanSeance(
     }
 
     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(bilan.titre, style = MaterialTheme.typography.headlineMedium, color = palette.vertEnergie)
             Text(bilan.messageMentor, color = palette.textePrincipal, fontSize = 14.5.sp)
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StatCarteV2("Durée", "${duree / 60} min", palette.vertEnergie, Modifier.weight(1f))
+                StatCarteV2("Durée", "${(duree / 60).coerceAtLeast(1)}\u00A0min", palette.vertEnergie, Modifier.weight(1f))
                 if (profil.estJunior()) {
                     StatCarteV2("Séries", "${etat.logs.size}", palette.orangeAccent, Modifier.weight(1f))
                 } else {
-                    StatCarteV2("Tonnage", "${formatMilliers(volume)} kg", palette.orangeAccent, Modifier.weight(1f))
+                    StatCarteV2("Tonnage", fmtTonnageCompact(volume), palette.orangeAccent, Modifier.weight(1f))
                 }
                 StatCarteV2("Exercices", "${etat.logs.map { it.exerciceId }.distinct().size}", palette.bleuInfo, Modifier.weight(1f))
             }
@@ -101,10 +128,21 @@ internal fun EcranBilanSeance(
                         .padding(12.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("NOUVEAUX RECORDS PERSONNELS", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                        Text(
+                            if (bilan.records.size > 1) "NOUVEAUX RECORDS PERSONNELS" else "NOUVEAU RECORD PERSONNEL",
+                            color = palette.vertEnergie,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 1.sp
+                        )
                         bilan.records.forEach { rec ->
-                            val labelRec = if (rec.estUnRM) "1RM estimé : ${fmtKg(rec.nouveauKg)} kg" else "Charge max : ${fmtKg(rec.nouveauKg)} kg"
-                            Text("• ${Bibliotheque.nomOuInconnu(rec.exerciceId)} — $labelRec (avant : ${fmtKg(rec.ancienKg)} kg)", color = palette.textePrincipal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            val labelRec = if (rec.estUnRM) "1RM estimé : ${fmtKg(rec.nouveauKg)}\u00A0kg" else "Charge max : ${fmtKg(rec.nouveauKg)}\u00A0kg"
+                            Text(
+                                "• ${Bibliotheque.nomOuInconnu(rec.exerciceId)} — $labelRec (avant : ${fmtKg(rec.ancienKg)}\u00A0kg)",
+                                color = palette.textePrincipal,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }
@@ -151,9 +189,9 @@ internal fun EcranBilanSeance(
                         Text(et.nom, color = palette.textePrincipal, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
                         Text(
                             when {
-                                enCoursEt -> "${etirementRestant} s..."
+                                enCoursEt -> "${etirementRestant}\u00A0s…"
                                 faitEt -> "Fait ✓"
-                                else -> "Go 30 s"
+                                else -> "Go 30\u00A0s"
                             },
                             color = if (enCoursEt) palette.orangeAccent else palette.vertEnergie,
                             fontWeight = FontWeight.Bold,
@@ -164,8 +202,47 @@ internal fun EcranBilanSeance(
                 }
             }
 
+            // v7.0 : Carte Souvenir Dark Gym (PNG local + Partage système hors Junior)
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface2)
+                    .padding(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("CARTE SOUVENIR DARK GYM (HORS-LIGNE)", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoutonSecondaire(
+                            texte = "Sauver PNG",
+                            onClick = { savePngLauncher.launch("moncoach-seance-${System.currentTimeMillis() / 1000}.png") },
+                            modifier = Modifier.weight(1f),
+                            hauteur = 44.dp
+                        )
+                        if (!profil.estJunior() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                            BoutonSecondaire(
+                                texte = "Partager",
+                                onClick = {
+                                    val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique)
+                                    val ok = CarteSouvenirBitmap.partagerHorsLigne(
+                                        context,
+                                        bmp,
+                                        "moncoach-${System.currentTimeMillis() / 1000}.png"
+                                    )
+                                    if (!ok) statutCarte = "Utilise « Enregistrer PNG » sur cet appareil."
+                                },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 44.dp
+                            )
+                        }
+                    }
+                    statutCarte?.let {
+                        Text(it, color = palette.vertEnergie, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
             if (profil.estJunior() || (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty())) {
-                Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (profil.estJunior()) {
                         Text("★", fontSize = 40.sp, color = palette.orangeAccent)
                         Text("+1 étoile gagnée !", color = palette.textePrincipal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
@@ -173,13 +250,19 @@ internal fun EcranBilanSeance(
                     }
                     if (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty()) {
                         Spacer(Modifier.height(4.dp))
-                        Text("Autocollants gagnés : ${etat.autocollants.size} dans ton album — va les voir dans Progrès !", color = palette.textePrincipal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                        val nbAuto = etat.autocollants.size
+                        Text(
+                            "Autocollants dans ton album : $nbAuto — va les voir dans Progrès !",
+                            color = palette.textePrincipal,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
         }
     }
-    Spacer(Modifier.height(16.dp))
+    Spacer(Modifier.height(14.dp))
     BoutonPrincipal(
         texte = "Enregistrer et retour à l'accueil",
         onClick = {

@@ -43,6 +43,10 @@ class RegistreProfils(private val e: Entrepot) {
         // v6.0 : journal des pesées corporelles par profil et préférence Coach Vocal.
         fun clePesees(id: String) = "v3_poids_$id"
         const val CLE_VOCAL = "v6_vocal"
+        // v7.0 : routines favorites, contrat de prévention 1-tap et bonus coopératifs Duo.
+        fun cleRoutines(id: String) = "v7_routines_$id"
+        fun clePrevention(id: String) = "v7_prev_$id"
+        const val CLE_BONUS_DUO = "v7_bonus_duo"
         /** Au-delà de cette durée sans mise à jour, un instantané est considéré périmé (12 h). */
         const val VALIDITE_EN_COURS_MS = 12 * 3_600_000L
     }
@@ -153,6 +157,8 @@ class RegistreProfils(private val e: Entrepot) {
         e.supprimer(cleAutocollants(id))
         e.supprimer(cleEnCours(id))
         e.supprimer(clePesees(id))
+        e.supprimer(cleRoutines(id))
+        e.supprimer(clePrevention(id))
         if (idActif() == id) definirActif(profils().first().id)
         return true
     }
@@ -293,6 +299,67 @@ class RegistreProfils(private val e: Entrepot) {
     fun coachVocalActif(): Boolean = e.lire(CLE_VOCAL)?.toBoolean() ?: false
     fun definirCoachVocal(actif: Boolean) { e.ecrire(CLE_VOCAL, actif.toString()) }
 
+    // ---- v7.0 : Routines favorites, Contrat Prévention & Bonus Coopératif Duo ----
+    fun routinesFavorites(id: String): List<RoutineFavorite> {
+        val brut = e.lire(cleRoutines(id)) ?: return emptyList()
+        return brut.lines().filter { it.isNotBlank() }.mapNotNull { ligne ->
+            try {
+                val c = ligne.split("|")
+                val ids = c[2].split(",").filter { exoId -> exoId.isNotBlank() && Bibliotheque.parIdOuNull(exoId) != null }
+                if (ids.isEmpty()) null else RoutineFavorite(c[0], unesc(c[1]), ids)
+            } catch (_: Exception) { null }
+        }
+    }
+
+    fun sauverRoutinesFavorites(id: String, liste: List<RoutineFavorite>) {
+        if (liste.isEmpty()) {
+            e.supprimer(cleRoutines(id))
+        } else {
+            e.ecrire(
+                cleRoutines(id),
+                liste.joinToString("\n") { "${it.id}|${esc(it.nom)}|${it.exerciceIds.joinToString(",")}" }
+            )
+        }
+    }
+
+    fun ajouterRoutineFavorite(id: String, nom: String, exerciceIds: List<String>): RoutineFavorite {
+        val propres = exerciceIds.filter { Bibliotheque.parIdOuNull(it) != null }.distinct().take(8)
+        val existantes = routinesFavorites(id).toMutableList()
+        var n = 1
+        while (existantes.any { it.id == "r-$n" }) n++
+        val nouvelle = RoutineFavorite("r-$n", nom.trim().ifBlank { "Routine $n" }, propres)
+        existantes.add(0, nouvelle)
+        sauverRoutinesFavorites(id, existantes.take(12))
+        return nouvelle
+    }
+
+    fun supprimerRoutineFavorite(id: String, routineId: String) {
+        sauverRoutinesFavorites(id, routinesFavorites(id).filterNot { it.id == routineId })
+    }
+
+    fun intentionPrevention(id: String): String? =
+        e.lire(clePrevention(id))?.takeIf { Bibliotheque.parIdOuNull(it) != null }
+
+    fun definirIntentionPrevention(id: String, exerciceId: String?) {
+        if (exerciceId.isNullOrBlank() || Bibliotheque.parIdOuNull(exerciceId) == null) {
+            e.supprimer(clePrevention(id))
+        } else {
+            e.ecrire(clePrevention(id), exerciceId)
+        }
+    }
+
+    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis()) {
+        val precedents = e.lire(CLE_BONUS_DUO)?.split(",")?.mapNotNull { it.toLongOrNull() }.orEmpty()
+        val recents = (listOf(maintenantMillis) + precedents).take(30)
+        e.ecrire(CLE_BONUS_DUO, recents.joinToString(","))
+    }
+
+    fun bonusCoopSemaine(maintenantMillis: Long = System.currentTimeMillis()): Int {
+        val debutSemaine = Dates.debutSemaineLundiMillis(maintenantMillis)
+        return e.lire(CLE_BONUS_DUO)?.split(",")?.mapNotNull { it.toLongOrNull() }
+            ?.count { it >= debutSemaine } ?: 0
+    }
+
     /**
      * Migration v2 -> v3 : le profil unique hérité devient le premier profil
      * (id « profil-1 », prénom « Moi » modifiable), avec son historique rattaché.
@@ -397,6 +464,18 @@ class Store(context: Context) {
     fun ajouterPesee(id: String, p: Pesee) = registre.ajouterPesee(id, p)
     fun coachVocalActif(): Boolean = registre.coachVocalActif()
     fun definirCoachVocal(actif: Boolean) = registre.definirCoachVocal(actif)
+    fun chargerRoutinesFavorites(id: String): List<RoutineFavorite> = registre.routinesFavorites(id)
+    fun ajouterRoutineFavorite(id: String, nom: String, exerciceIds: List<String>): RoutineFavorite =
+        registre.ajouterRoutineFavorite(id, nom, exerciceIds)
+    fun supprimerRoutineFavorite(id: String, routineId: String) =
+        registre.supprimerRoutineFavorite(id, routineId)
+    fun intentionPrevention(id: String): String? = registre.intentionPrevention(id)
+    fun definirIntentionPrevention(id: String, exerciceId: String?) =
+        registre.definirIntentionPrevention(id, exerciceId)
+    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis()) =
+        registre.enregistrerBonusCoopDuo(maintenantMillis)
+    fun bonusCoopSemaine(maintenantMillis: Long = System.currentTimeMillis()): Int =
+        registre.bonusCoopSemaine(maintenantMillis)
 
     // ---- API compatible (profil actif) ----
     fun chargerProfil(): Profil? = registre.profilActif()
@@ -454,25 +533,45 @@ object Stats {
 
     private fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
 
-    /** v6.0 : Force relative (1RM Epley / poids corporel) sur les mouvements clés. */
+    /**
+     * v6.0 / v7.0 : Force relative (1RM Epley / poids corporel) sur les mouvements clés.
+     * En v7.0, les développés bilatéraux aux haltères (charge saisie par main) comptent la charge
+     * totale déplacée (×2) avec seuils dédiés, et le goblet squat utilise son propre barème.
+     */
     fun scoreForceRelatif(hist: List<SeanceFaite>, poidsCorporelKg: Double?): List<PalierForceRelatif> {
         val pc = poidsCorporelKg?.takeIf { it > 0.0 } ?: return emptyList()
+        val halteresDeuxMains = setOf("dev-couche-halteres", "dev-incline-halteres", "dev-epaules-halteres")
         val cles = listOf(
             "squat-barre", "dev-couche-barre", "souleve-roumain-barre",
             "dev-militaire-barre", "rowing-barre", "dev-couche-halteres", "goblet-squat"
         )
         return cles.mapNotNull { id ->
-            val unRm = hist.flatMap { it.series }
+            val unRmBrut = hist.flatMap { it.series }
                 .filter { it.exerciceId == id && it.poidsKg > 0.0 }
                 .maxOfOrNull { Moteur.unRM(it.poidsKg, it.reps) } ?: return@mapNotNull null
-            val ratio = unRm / pc
+            val unRmEffectif = if (id in halteresDeuxMains) unRmBrut * 2.0 else unRmBrut
+            val ratio = unRmEffectif / pc
             val label = when {
-                ratio >= 1.75 -> "Élite"
-                ratio >= 1.25 -> "Athlète"
-                ratio >= 0.85 -> "Confirmé"
-                else -> "Débutant"
+                id == "goblet-squat" -> when {
+                    ratio >= 0.85 -> "Élite"
+                    ratio >= 0.60 -> "Athlète"
+                    ratio >= 0.38 -> "Confirmé"
+                    else -> "Débutant"
+                }
+                id in halteresDeuxMains -> when {
+                    ratio >= 1.55 -> "Élite"
+                    ratio >= 1.10 -> "Athlète"
+                    ratio >= 0.75 -> "Confirmé"
+                    else -> "Débutant"
+                }
+                else -> when {
+                    ratio >= 1.75 -> "Élite"
+                    ratio >= 1.25 -> "Athlète"
+                    ratio >= 0.85 -> "Confirmé"
+                    else -> "Débutant"
+                }
             }
-            PalierForceRelatif(id, ratio, label, unRm)
+            PalierForceRelatif(id, ratio, label, unRmEffectif)
         }.sortedByDescending { it.ratioPC }
     }
 }
