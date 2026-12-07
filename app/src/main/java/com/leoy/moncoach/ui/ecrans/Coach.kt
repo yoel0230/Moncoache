@@ -1,6 +1,8 @@
 package com.leoy.moncoach.ui
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
@@ -9,6 +11,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -129,7 +134,7 @@ fun EcranCoach(
     onTerminee: (SeanceFaite) -> Unit,
     onAbandon: () -> Unit,
     onAutocollantsMaj: (Map<String, Autocollant>) -> Unit = {},
-    onPause: () -> Unit = onAbandon,
+    onPause: (() -> Unit)? = null,
     onInstantane: (SeanceEnCours) -> Unit = {},
     coachVocalActif: Boolean = false,
     onBasculerCoachVocal: () -> Unit = {},
@@ -141,6 +146,19 @@ fun EcranCoach(
     val palette = MonCoachPalette
     val haptique = LocalHapticFeedback.current
     val vueLocale = LocalView.current
+
+    val permissionNotifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    permissionNotifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            } catch (_: Exception) { }
+        }
+    }
 
     val toneGenerator = remember {
         try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100) } catch (_: Exception) { null }
@@ -189,11 +207,17 @@ fun EcranCoach(
         }
     }
 
-    // Chrono de séance monotone (basé sur l'horodatage réel)
+    // Chrono de séance monotone (figé dès l'entrée sur le bilan final)
+    val estBilanFinal = etat.indexExo >= etat.plans.size
     var secondesSeance by remember(etat.debutMillis) {
-        mutableStateOf(((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0))
+        mutableStateOf((((etat.finMillis ?: System.currentTimeMillis()) - etat.debutMillis) / 1000).toInt().coerceAtLeast(0))
     }
-    LaunchedEffect(etat.debutMillis) {
+    LaunchedEffect(etat.debutMillis, estBilanFinal) {
+        if (estBilanFinal) {
+            if (etat.finMillis == null) etat.finMillis = System.currentTimeMillis()
+            secondesSeance = (((etat.finMillis ?: System.currentTimeMillis()) - etat.debutMillis) / 1000).toInt().coerceAtLeast(0)
+            return@LaunchedEffect
+        }
         while (true) {
             secondesSeance = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0)
             delay(500)
@@ -254,16 +278,28 @@ fun EcranCoach(
 
     if (confirmerSortie) {
         val n = etat.logs.size
+        val pauseFn = onPause
         AlertDialog(
             onDismissRequest = { confirmerSortie = false },
             title = { Text("Quitter la séance ?") },
-            text = { Text("$n série${if (n > 1) "s" else ""} déjà faite${if (n > 1) "s" else ""}. Tu peux mettre la séance en pause et la reprendre depuis l'Accueil, ou l'abandonner.") },
+            text = {
+                Text(
+                    if (pauseFn != null) "$n série${if (n > 1) "s" else ""} déjà faite${if (n > 1) "s" else ""}. Tu peux mettre la séance en pause et la reprendre depuis l'Accueil, ou l'abandonner."
+                    else "$n série${if (n > 1) "s" else ""} déjà faite${if (n > 1) "s" else ""}. Veux-tu continuer la séance de groupe ou l'abandonner ?"
+                )
+            },
             confirmButton = {
-                TextButton(onClick = { confirmerSortie = false; onPause() }) { Text("Mettre en pause") }
+                if (pauseFn != null) {
+                    TextButton(onClick = { confirmerSortie = false; pauseFn() }) { Text("Mettre en pause") }
+                } else {
+                    TextButton(onClick = { confirmerSortie = false }) { Text("Continuer") }
+                }
             },
             dismissButton = {
                 Row {
-                    TextButton(onClick = { confirmerSortie = false }) { Text("Continuer") }
+                    if (pauseFn != null) {
+                        TextButton(onClick = { confirmerSortie = false }) { Text("Continuer") }
+                    }
                     TextButton(onClick = { confirmerSortie = false; onAbandon() }) { Text("Abandonner") }
                 }
             }
@@ -273,10 +309,11 @@ fun EcranCoach(
     val enFinExercice = etat.indexExo < etat.plans.size &&
         etat.finExerciceIndex != null && etat.finExerciceIndex == etat.indexExo
     val enCoursExercice = etat.indexExo < etat.plans.size && !enFinExercice
+    val exoIdActuel = if (etat.indexExo < etat.plans.size) etat.plans[etat.indexExo].exerciceId else ""
 
-    var chronoSec by remember(etat.indexExo) { mutableStateOf(0) }
-    var chronoActif by remember(etat.indexExo) { mutableStateOf(true) }
-    LaunchedEffect(etat.indexExo, chronoActif, etat.reposRestant == null, etat.celebration == null, enCoursExercice) {
+    var chronoSec by remember(etat.indexExo, exoIdActuel) { mutableStateOf(0) }
+    var chronoActif by remember(etat.indexExo, exoIdActuel) { mutableStateOf(true) }
+    LaunchedEffect(etat.indexExo, exoIdActuel, chronoActif, etat.reposRestant == null, etat.celebration == null, enCoursExercice) {
         if (enCoursExercice && chronoActif && etat.reposRestant == null && etat.celebration == null) {
             while (true) { delay(1000); chronoSec += 1 }
         }
@@ -466,9 +503,9 @@ fun EcranCoach(
                     val exo = Bibliotheque.parId(plan.exerciceId)
                     val estDuree = plan.dureeCibleSec != null
 
-                    var restantDuree by remember(etat.indexExo, etat.indexSerie) { mutableStateOf(plan.dureeCibleSec ?: 0) }
-                    var dureeEnCours by remember(etat.indexExo, etat.indexSerie) { mutableStateOf(estDuree) }
-                    var dureeAlertee by remember(etat.indexExo, etat.indexSerie) { mutableStateOf(false) }
+                    var restantDuree by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(plan.dureeCibleSec ?: 0) }
+                    var dureeEnCours by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(estDuree) }
+                    var dureeAlertee by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(false) }
 
                     fun avancerApresExercice() {
                         val dernierExo = etat.indexExo + 1 >= etat.plans.size
@@ -487,7 +524,7 @@ fun EcranCoach(
                     }
 
                     // Compte à rebours exercice à durée (dont intervalles vocaux)
-                    var dernierePhaseEffort by remember(etat.indexExo, etat.indexSerie) { mutableStateOf<Boolean?>(null) }
+                    var dernierePhaseEffort by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf<Boolean?>(null) }
                     LaunchedEffect(etat.indexExo, etat.indexSerie, dureeEnCours, etat.reposRestant == null, etat.celebration == null) {
                         if (estDuree && dureeEnCours && etat.reposRestant == null && etat.celebration == null) {
                             while (restantDuree > 0) {
@@ -544,15 +581,15 @@ fun EcranCoach(
                         )
                     } else {
                         val decisionEntete = AffichageCoach.entete(profil, plan, etat.indexExo)
-                        var instructionsOuvertes by remember(etat.indexExo) { mutableStateOf(false) }
-                        var outilActif by remember(etat.indexExo) { mutableStateOf<String?>(null) }
-                        var lestActif by remember(etat.indexExo) { mutableStateOf(etat.poids > 0.0) }
+                        var instructionsOuvertes by remember(etat.indexExo, plan.exerciceId) { mutableStateOf(false) }
+                        var outilActif by remember(etat.indexExo, plan.exerciceId) { mutableStateOf<String?>(null) }
+                        var lestActif by remember(etat.indexExo, plan.exerciceId) { mutableStateOf(etat.poids > 0.0) }
                         val tempo = remember(exo.id, profil.objectif) { Mentor.tempoPour(exo, profil.objectif) }
                         val rampeEchauff = remember(plan.exerciceId, plan.chargeSuggereeKg) {
                             val ch = plan.chargeSuggereeKg ?: 0.0
                             if (exo.compose && ch > 0.0) Mentor.rampeEchauffement(ch, exo.besoin == Besoin.SALLE) else emptyList()
                         }
-                        var echauffFaits by remember(etat.indexExo) { mutableStateOf(emptySet<Int>()) }
+                        var echauffFaits by remember(etat.indexExo, plan.exerciceId) { mutableStateOf(emptySet<Int>()) }
 
                         // Badge Superset si cet exercice est lié en paire A1/A2
                         val superset = etat.supersetPaire
@@ -1143,13 +1180,17 @@ fun EcranCoach(
                         0 -> {
                             val suggeres = Bibliotheque.parGroupeDisponibles(exo.groupe, profil, equipement)
                                 .filter { it.id != exo.id && etat.plans.none { p -> p.exerciceId == it.id } }
+                                .filter { it.id !in profil.exercicesExclus && !Bibliotheque.heurteLimite(it, profil.limites) }
                                 .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
                                 .sortedByDescending { it.id == exo.remplacementId }
                             suggeres.forEach { alt ->
                                 CarteMonCoach(
                                     modifier = Modifier.fillMaxWidth().clickable {
-                                        etat.plans[etat.indexExo] = planRemplace(plan, alt, profil)
-                                        etat.poids = Conseils.chargeSuggeree(alt, profil) ?: 0.0
+                                        val nouveauPlan = planRemplace(plan, alt, profil)
+                                        etat.plans[etat.indexExo] = nouveauPlan
+                                        etat.reps = nouveauPlan.repsCible
+                                        etat.poids = nouveauPlan.chargeSuggereeKg ?: 0.0
+                                        etat.reposTotal = nouveauPlan.reposSec
                                         etat.montreRemplacement = false
                                     },
                                     couleur = palette.surface2
@@ -1178,6 +1219,7 @@ fun EcranCoach(
                         1 -> {
                             val bonus = Bibliotheque.disponiblesPour(profil, equipement)
                                 .filter { etat.plans.none { p -> p.exerciceId == it.id } }
+                                .filter { it.id !in profil.exercicesExclus && !Bibliotheque.heurteLimite(it, profil.limites) }
                                 .take(10)
                             bonus.forEach { alt ->
                                 CarteMonCoach(

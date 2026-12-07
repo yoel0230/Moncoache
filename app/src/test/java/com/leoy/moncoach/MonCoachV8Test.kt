@@ -199,4 +199,51 @@ class MonCoachV8Test {
         assertEquals(900, bmp.width)
         assertEquals(1120, bmp.height)
     }
+
+    @Test
+    fun remplacementDureeVersRepsReprisePlansIdsEtMonotonieStade() {
+        val p = profilAdulte(EspeceCompagnon.TERROK).copy(meilleurStadeCompagnon = 4)
+        val planPlanche = com.leoy.moncoach.data.Programme.planPour(
+            com.leoy.moncoach.data.Bibliotheque.parId("planche"), p
+        )
+        val crunch = com.leoy.moncoach.data.Bibliotheque.parId("crunch")
+        val remplace = com.leoy.moncoach.ui.planRemplace(planPlanche, crunch, p)
+        assertEquals(null, remplace.dureeCibleSec)
+        assertEquals(com.leoy.moncoach.data.Programme.planPour(crunch, p).repsCible, remplace.repsCible)
+        assertTrue("Remplacer 45s planche par crunch ne doit pas donner 45 reps : ${remplace.repsCible}", remplace.repsCible in 1..25)
+
+        // Reprise de séance conserve plansIds dans RegistreProfils
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        r.sauverProfil(p)
+        val jourLibre = com.leoy.moncoach.data.JourProgramme("Séance libre", listOf(remplace))
+        val etat = com.leoy.moncoach.ui.EtatSeance(jourLibre, debutMillis = 1000L)
+        r.sauverEnCours(p.id, etat.instantane(maintenantMillis = 2000L))
+        val relu = r.enCours(p.id, maintenantMillis = 3000L)
+        assertNotNull(relu)
+        assertEquals(listOf("crunch"), relu!!.plansIds)
+
+        // Monotonie stricte : meilleurStadeCompagnon = 4 empêche toute régression même avec historique vide
+        val etatComp = Compagnons.calculer(p, emptyList())
+        assertEquals(4, etatComp.stade.niveau)
+    }
+
+    @Test
+    fun importJsonAtomiqueEtSuppressionProfilActifPropre() {
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        val p1 = r.sauverProfil(profilAdulte(EspeceCompagnon.PYROX))
+        val p2 = r.sauverProfil(profilJunior(EspeceCompagnon.AQUALYS))
+        r.definirActif(p1.id)
+        r.ajouterSeance(p1.id, SeanceFaite(lundiBaseMillis(9, 0), "Push", 1800, emptyList()))
+
+        // JSON corrompu sur le 2e profil ne doit RIEN écraser sur p1
+        val jsonCorrompu = """{"version": 8, "profils": [{"id":"p1","objectif":"FORCE","niveau":"AVANCE","equipement":"SALLE"},{"id":"p2","objectif":"INVALIDE"}]}"""
+        assertTrue(SauvegardeJson.importer(r, jsonCorrompu).isFailure)
+        assertEquals(1, r.historique(p1.id).size)
+
+        // Suppression du profil actif p1 bascule proprement CLE_ACTIF vers p2
+        assertTrue(r.supprimerProfil(p1.id))
+        assertEquals(p2.id, e.lire(RegistreProfils.CLE_ACTIF))
+    }
 }

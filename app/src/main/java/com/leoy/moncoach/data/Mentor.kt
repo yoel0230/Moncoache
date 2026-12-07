@@ -67,7 +67,11 @@ object Mentor {
         if (checkIn.isNeutre()) return jour to ""
 
         val zone = checkIn.geneZone?.takeIf { it.isNotBlank() }
-        val pris = mutableSetOf<String>()
+        // Pré-remplir avec tous les exercices non remplacés pour éviter qu'un remplacement n'introduise un doublon.
+        val pris = jour.exercices
+            .filter { p -> zone == null || !Bibliotheque.heurteLimite(Bibliotheque.parId(p.exerciceId), setOf(zone)) }
+            .map { it.exerciceId }
+            .toMutableSet()
         var nbRemplaces = 0
 
         // 1. Remplacement temporaire si une gêne articulaire est signalée pour aujourd'hui.
@@ -83,16 +87,25 @@ object Mentor {
                     pris.add(alt.id)
                     nbRemplaces++
                     val dureeAlt = Durees.dureeCibleSec(alt, profil)
+                    val planBase = if (dureeAlt == null && plan.dureeCibleSec != null) {
+                        Programme.planPour(alt, profil)
+                    } else null
                     plan.copy(
                         exerciceId = alt.id,
-                        chargeSuggereeKg = Conseils.chargeSuggeree(alt, profil),
+                        series = when {
+                            alt.besoin == Besoin.VELO_STATIONNAIRE -> 1
+                            planBase != null -> planBase.series
+                            else -> plan.series
+                        },
+                        chargeSuggereeKg = planBase?.chargeSuggereeKg ?: Conseils.chargeSuggeree(alt, profil),
                         dureeCibleSec = dureeAlt,
-                        repsCible = dureeAlt ?: plan.repsCible,
+                        repsCible = dureeAlt ?: planBase?.repsCible ?: plan.repsCible,
                         repsLabel = when {
-                            dureeAlt == null -> plan.repsLabel
+                            dureeAlt == null -> planBase?.repsLabel ?: plan.repsLabel
                             alt.intervalles -> "Intervalles : 30 s vite / 60 s lent"
                             else -> "Tenir ${Durees.format(dureeAlt)}"
                         },
+                        reposSec = planBase?.reposSec ?: plan.reposSec,
                         explication = "Protégé ($zone) : remplacé temporairement par ${alt.nom}."
                     )
                 } else {
@@ -175,6 +188,7 @@ object Mentor {
             raisonParts.add("format compact ~${checkIn.dureeDispoMin} min axé sur les mouvements clés")
         }
 
+        if (raisonParts.isEmpty()) return jour.copy(nom = nomAdapte, exercices = plansFinal) to ""
         val resume = raisonParts.joinToString(" · ")
         val message = when (styleEffectif(profil)) {
             StyleMentor.SCIENTIFIQUE -> "Adaptation bio-mécanique : $resume."

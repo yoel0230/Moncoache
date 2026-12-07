@@ -1,5 +1,6 @@
 package com.leoy.moncoach.ui
 
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,7 +9,10 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.leoy.moncoach.MainActivity
 
@@ -24,10 +28,22 @@ object ReposServiceBridge {
 }
 
 /**
- * Service de premier plan léger pour afficher le minuteur de repos sur l'écran
- * verrouillé / barre de notifications, avec boutons rapides `+15 s` et `Passer`.
+ * Service de premier plan autonome pour le minuteur de repos :
+ * - Maintient un compte à rebours monotone même écran verrouillé (`Handler` + `elapsedRealtime`).
+ * - Met à jour la notification sur `+15 s` directement via `nm.notify(...)` sans
+ *   rappeler `startForegroundService` depuis l'arrière-plan (compatible Android 12–15).
  */
 class ReposForegroundService : Service() {
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var finWallMillis: Long = 0L
+    private var finElapsedMs: Long = 0L
+    private var titreCourant: String = "Repos en cours"
+    private val alerteRunnable = Runnable {
+        notifierFinRepos(this, titreCourant)
+        ReposServiceBridge.onPasser?.invoke()
+        arreterForegroundEtService()
+    }
 
     companion object {
         private const val CANAL_ID = "moncoach_repos_live"
@@ -38,7 +54,6 @@ class ReposForegroundService : Service() {
         const val ACTION_PLUS_15 = "com.leoy.moncoach.REPOS_PLUS_15"
         const val ACTION_PASSER = "com.leoy.moncoach.REPOS_PASSER"
         const val ACTION_ARRETER = "com.leoy.moncoach.REPOS_ARRETER"
-        const val ACTION_FINI = "com.leoy.moncoach.REPOS_FINI"
         const val EXTRA_FIN_MILLIS = "fin_millis"
         const val EXTRA_TITRE = "titre"
 
@@ -106,67 +121,108 @@ class ReposForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_PLUS_15 -> {
+                if (finWallMillis > 0L) {
+                    finWallMillis += 15_000L
+                    finElapsedMs = maxOf(finElapsedMs, SystemClock.elapsedRealtime()) + 15_000L
+                    planifierFinRepos()
+                    val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    if (nm != null) {
+                        assurerCanaux(nm)
+                        nm.notify(NOTIF_ID, construireNotificationLive(finWallMillis, titreCourant))
+                    }
+                }
                 ReposServiceBridge.onAjouter15s?.invoke()
                 return START_NOT_STICKY
             }
             ACTION_PASSER -> {
+                handler.removeCallbacks(alerteRunnable)
                 ReposServiceBridge.onPasser?.invoke()
-                stopSelf()
+                arreterForegroundEtService()
                 return START_NOT_STICKY
             }
             ACTION_ARRETER -> {
-                stopSelf()
-                return START_NOT_STICKY
-            }
-            ACTION_FINI -> {
-                val titre = intent.getStringExtra(EXTRA_TITRE) ?: "Série suivante"
-                notifierFinRepos(this, titre)
-                stopSelf()
+                handler.removeCallbacks(alerteRunnable)
+                arreterForegroundEtService()
                 return START_NOT_STICKY
             }
             ACTION_DEMARRER -> {
-                val finMillis = intent.getLongExtra(EXTRA_FIN_MILLIS, System.currentTimeMillis() + 60_000L)
-                val titre = intent.getStringExtra(EXTRA_TITRE) ?: "Repos en cours"
-                afficherNotificationLive(finMillis, titre)
+                finWallMillis = intent.getLongExtra(EXTRA_FIN_MILLIS, System.currentTimeMillis() + 60_000L)
+                val restantMs = (finWallMillis - System.currentTimeMillis()).coerceAtLeast(1_000L)
+                finElapsedMs = SystemClock.elapsedRealtime() + restantMs
+                titreCourant = intent.getStringExtra(EXTRA_TITRE) ?: "Repos en cours"
+                demarrerEnPremierPlan(finWallMillis, titreCourant)
+                planifierFinRepos()
+            }
+            else -> {
+                // Protège contre ForegroundServiceDidNotStartInTimeException si relancé avec intent null
+                demarrerEnPremierPlan(System.currentTimeMillis() + 1_000L, titreCourant)
+                arreterForegroundEtService()
             }
         }
         return START_NOT_STICKY
     }
 
-    private fun afficherNotificationLive(finMillis: Long, titre: String) {
+    override fun onDestroy() {
+        handler.removeCallbacks(alerteRunnable)
+        super.onDestroy()
+    }
+
+    private fun planifierFinRepos() {
+        handler.removeCallbacks(alerteRunnable)
+        val delaiMs = (finElapsedMs - SystemClock.elapsedRealtime()).coerceAtLeast(500L)
+        handler.postDelayed(alerteRunnable, delaiMs)
+    }
+
+    private fun arreterForegroundEtService() {
         try {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            assurerCanaux(nm)
-            val openIntent = PendingIntent.getActivity(
-                this, 0,
-                Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val plusIntent = PendingIntent.getService(
-                this, 1,
-                Intent(this, ReposForegroundService::class.java).apply { action = ACTION_PLUS_15 },
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val passerIntent = PendingIntent.getService(
-                this, 2,
-                Intent(this, ReposForegroundService::class.java).apply { action = ACTION_PASSER },
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-            )
-            val builder = NotificationCompat.Builder(this, CANAL_ID)
-                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-                .setContentTitle("MonCoach · Repos")
-                .setContentText(titre)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setWhen(finMillis)
-                .setUsesChronometer(true)
-                .setContentIntent(openIntent)
-                .addAction(0, "+15 s", plusIntent)
-                .addAction(0, "Passer", passerIntent)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                builder.setChronometerCountDown(true)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+            } else {
+                @Suppress("DEPRECATION")
+                stopForeground(true)
             }
-            val notif = builder.build()
+        } catch (_: Exception) { }
+        stopSelf()
+    }
+
+    private fun construireNotificationLive(finMillis: Long, titre: String): Notification {
+        val openIntent = PendingIntent.getActivity(
+            this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val plusIntent = PendingIntent.getService(
+            this, 1,
+            Intent(this, ReposForegroundService::class.java).apply { action = ACTION_PLUS_15 },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val passerIntent = PendingIntent.getService(
+            this, 2,
+            Intent(this, ReposForegroundService::class.java).apply { action = ACTION_PASSER },
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val builder = NotificationCompat.Builder(this, CANAL_ID)
+            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+            .setContentTitle("MonCoach · Repos")
+            .setContentText(titre)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setWhen(finMillis)
+            .setUsesChronometer(true)
+            .setContentIntent(openIntent)
+            .addAction(0, "+15 s", plusIntent)
+            .addAction(0, "Passer", passerIntent)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            builder.setChronometerCountDown(true)
+        }
+        return builder.build()
+    }
+
+    private fun demarrerEnPremierPlan(finMillis: Long, titre: String) {
+        try {
+            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            if (nm != null) assurerCanaux(nm)
+            val notif = construireNotificationLive(finMillis, titre)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
                 startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
             } else {

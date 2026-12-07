@@ -160,7 +160,25 @@ class MainActivity : ComponentActivity() {
                         val programme = remember(p, equipEffectif, ui.historique) {
                             Programme.generer(p, equipEffectif, ui.historique)
                         }
-                        val jourEnCours = ui.enCours?.let { Programme.jourParNom(programme, it.nomJour, p) }
+                        val jourEnCours = ui.enCours?.let { snap ->
+                            val base = Programme.jourParNom(programme, snap.nomJour, p)
+                            when {
+                                base != null && snap.plansIds.size > base.exercices.size -> {
+                                    val ajouts = snap.plansIds.drop(base.exercices.size).mapNotNull { id ->
+                                        com.leoy.moncoach.data.Bibliotheque.parIdOuNull(id)?.let { ex -> Programme.planPour(ex, p) }
+                                    }
+                                    base.copy(exercices = base.exercices + ajouts)
+                                }
+                                base != null -> base
+                                snap.plansIds.isNotEmpty() -> com.leoy.moncoach.data.JourProgramme(
+                                    snap.nomJour,
+                                    snap.plansIds.mapNotNull { id ->
+                                        com.leoy.moncoach.data.Bibliotheque.parIdOuNull(id)?.let { ex -> Programme.planPour(ex, p) }
+                                    }
+                                )
+                                else -> null
+                            }
+                        }
                         val enSeancePleine = ui.seance != null || groupe != null
 
                         Scaffold(

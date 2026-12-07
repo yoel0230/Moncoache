@@ -45,6 +45,8 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
     var finExerciceIndex by mutableStateOf<Int?>(null)
     // v6.0 : Superset actif (paire d'index A1 <-> A2 dans plans)
     var supersetPaire by mutableStateOf<Pair<Int, Int>?>(null)
+    // v8.1 : horodatage figé dès l'entrée sur le bilan final (évite de gonfler la durée pendant les étirements)
+    var finMillis by mutableStateOf<Long?>(null)
 
     val totalSeries: Int get() = plans.sumOf { it.series }
     val seriesFaites: Int get() = logs.size
@@ -88,7 +90,8 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
         ressentis = ressentis.toMap(),
         remplacements = plans.mapIndexedNotNull { i, p ->
             if (i < idsInitiaux.size && p.exerciceId != idsInitiaux[i]) i to p.exerciceId else null
-        }.toMap()
+        }.toMap(),
+        plansIds = plans.map { it.exerciceId }
     )
 
     companion object {
@@ -219,15 +222,24 @@ class EtatSeanceGroupe(
  */
 internal fun planRemplace(plan: ExercicePlan, alt: com.leoy.moncoach.data.Exercice, profil: Profil): ExercicePlan {
     val dureeAlt = Durees.dureeCibleSec(alt, profil)
+    val planBase = if (dureeAlt == null && plan.dureeCibleSec != null) {
+        com.leoy.moncoach.data.Programme.planPour(alt, profil)
+    } else null
     return plan.copy(
         exerciceId = alt.id,
-        chargeSuggereeKg = Conseils.chargeSuggeree(alt, profil),
+        series = when {
+            alt.besoin == com.leoy.moncoach.data.Besoin.VELO_STATIONNAIRE -> 1
+            planBase != null -> planBase.series
+            else -> plan.series
+        },
+        chargeSuggereeKg = planBase?.chargeSuggereeKg ?: Conseils.chargeSuggeree(alt, profil),
         dureeCibleSec = dureeAlt,
-        repsCible = dureeAlt ?: plan.repsCible,
+        repsCible = dureeAlt ?: planBase?.repsCible ?: plan.repsCible,
         repsLabel = when {
-            dureeAlt == null -> plan.repsLabel
+            dureeAlt == null -> planBase?.repsLabel ?: plan.repsLabel
             alt.intervalles -> "Intervalles : 30 s vite / 60 s lent"
             else -> "Tenir ${Durees.format(dureeAlt)}"
-        }
+        },
+        reposSec = planBase?.reposSec ?: plan.reposSec
     )
 }

@@ -213,4 +213,53 @@ class MoteurTest {
         assertEquals("DUR", r.historique("profil-1").first { it.dateMillis == 1700100000000L }.ressentis["squat-barre"])
         assertEquals(4, RegistreProfils.VERSION_SCHEMA)
     }
+
+    @Test
+    fun aucunComposeBarreLourdNePasseJuniorSafeEtLimitesBiomecaniques() {
+        val juniorSalle = profil(age = 10, poids = 35.0, objectif = Objectif.FORCE)
+        assertTrue(Bibliotheque.parId("souleve-roumain-barre").juniorInterdit)
+        assertTrue(Bibliotheque.parId("good-morning").juniorInterdit)
+        assertTrue(Bibliotheque.parId("hip-thrust").juniorInterdit)
+        val prog = Programme.generer(juniorSalle, Equipement.SALLE)
+        val ids = prog.flatMap { j -> j.exercices.map { it.exerciceId } }
+        assertTrue(ids.none { Bibliotheque.parId(it).juniorInterdit })
+
+        // Limites poignets vs planche avant-bras, et dos vs pont fessier au sol
+        assertTrue(!Bibliotheque.heurteLimite(Bibliotheque.parId("planche"), setOf("poignets")))
+        assertTrue(Bibliotheque.heurteLimite(Bibliotheque.parId("pompes-diamant"), setOf("poignets")))
+        assertTrue(!Bibliotheque.heurteLimite(Bibliotheque.parId("pont-fessier"), setOf("dos")))
+        assertTrue(Bibliotheque.heurteLimite(Bibliotheque.parId("souleve-roumain-barre"), setOf("dos")))
+    }
+
+    @Test
+    fun juniorGardeFourchetteHuitQuinzeEtLibelleTechniqueApresPremiereSeance() {
+        val juniorForce = profil(age = 11, poids = 38.0, objectif = Objectif.FORCE)
+        val pompes = Bibliotheque.parId("pompes")
+        val hist = listOf(seance(pompes.id, listOf(10 to 0.0, 10 to 0.0)))
+        val plan = Programme.planPour(pompes, juniorForce)
+        val maj = Moteur.appliquer(plan, juniorForce, hist)
+        assertTrue("Junior reps doit rester dans 8..15 : ${maj.repsCible}", maj.repsCible in 8..15)
+        assertTrue(maj.repsLabel.contains("technique d'abord"))
+    }
+
+    @Test
+    fun progressionSous25KgMonteLesRepsAuLieuDeZeroKgEtPauseLongue() {
+        // 15 kg en 3x12 (Masse 8-12) : +10% plafonne sous 17,5 -> monte à 13 reps, JAMAIS +0 kg
+        val hist = listOf(seance(curl.id, listOf(12 to 15.0, 12 to 15.0, 12 to 15.0)))
+        val c = Moteur.cible(curl, profil(), hist)
+        assertEquals(15.0, c.chargeKg!!, 0.001)
+        assertEquals(13, c.repsCible)
+        assertTrue("Ne doit jamais afficher +0 kg : ${c.explication}", !c.explication.contains("+0"))
+
+        // Après 3x14 (>= f.last + 2), palier de +2,5 kg mérité -> 17,5 kg et retour à 8 reps
+        val hist14 = listOf(seance(curl.id, listOf(14 to 15.0, 14 to 15.0, 14 to 15.0)))
+        val c2 = Moteur.cible(curl, profil(), hist14)
+        assertEquals(17.5, c2.chargeKg!!, 0.001)
+        assertEquals(8, c2.repsCible)
+
+        // Pause longue (25 jours sans séance) déclenche la décharge douce
+        val ilYa25j = System.currentTimeMillis() - 25L * 86_400_000L
+        val histPause = listOf(SeanceFaite(ilYa25j, "Test", 1800, listOf(SerieFaite(squat.id, 10, 60.0))))
+        assertTrue(Moteur.ruptureDeRythme(histPause))
+    }
 }

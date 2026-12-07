@@ -32,12 +32,14 @@ object SauvegardeJson {
         val profils = registre.profils()
         val actifId = registre.idActif()
         val vocal = registre.coachVocalActif()
+        val bonusCoop = registre.bonusCoopTimestamps()
 
         return buildString {
             append("{\n")
             append("  \"version\": 8,\n")
             append("  \"actifId\": ").append(if (actifId != null) escJson(actifId) else "null").append(",\n")
             append("  \"coachVocal\": ").append(vocal).append(",\n")
+            append("  \"bonusCoop\": ").append(bonusCoop.joinToString(",", "[", "]")).append(",\n")
             append("  \"profils\": [\n")
             profils.forEachIndexed { idxP, p ->
                 val hist = registre.historique(p.id)
@@ -64,6 +66,7 @@ object SauvegardeJson {
                 append("      \"styleMentor\": ").append(escJson(p.styleMentor.name)).append(",\n")
                 append("      \"especeCompagnon\": ").append(escJson(p.especeCompagnon.name)).append(",\n")
                 append("      \"modeHoloSobriete\": ").append(p.modeHoloSobriete).append(",\n")
+                append("      \"meilleurStadeCompagnon\": ").append(p.meilleurStadeCompagnon).append(",\n")
                 append("      \"historique\": [\n")
                 hist.forEachIndexed { idxH, s ->
                     append("        {")
@@ -121,9 +124,17 @@ object SauvegardeJson {
         val profilsRaw = root["profils"] as? List<Map<String, Any?>> ?: error("Liste 'profils' invalide")
         require(profilsRaw.isNotEmpty()) { "Aucun profil dans la sauvegarde" }
 
-        var importes = 0
-        val nouveauxIds = mutableListOf<String>()
-        for (pMap in profilsRaw) {
+        data class ProfilPrepare(
+            val profil: Profil,
+            val historique: List<SeanceFaite>,
+            val autocollants: Map<String, Autocollant>,
+            val pesees: List<Pesee>,
+            val prevention: String?,
+            val routines: List<RoutineFavorite>
+        )
+
+        // Phase 1 : parsing & validation complètes en mémoire (import 100 % atomique)
+        val prepares = profilsRaw.map { pMap ->
             val idBrut = (pMap["id"] as? String).orEmpty()
             val objectif = Objectif.valueOf((pMap["objectif"] as? String) ?: Objectif.FORME.name)
             val niveau = Niveau.valueOf((pMap["niveau"] as? String) ?: Niveau.DEBUTANT.name)
@@ -135,6 +146,7 @@ object SauvegardeJson {
                 try { EspeceCompagnon.valueOf(it) } catch (_: Exception) { null }
             } ?: EspeceCompagnon.PYROX
             val modeSobre = (pMap["modeHoloSobriete"] as? Boolean) ?: false
+            val meilleurStade = (pMap["meilleurStadeCompagnon"] as? Number)?.toInt()?.coerceIn(0, 5) ?: 0
 
             @Suppress("UNCHECKED_CAST")
             val exclus = (pMap["exercicesExclus"] as? List<Any?>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
@@ -159,15 +171,13 @@ object SauvegardeJson {
                 debutCycleMillis = (pMap["debutCycleMillis"] as? Number)?.toLong() ?: 0L,
                 styleMentor = style,
                 especeCompagnon = espece,
-                modeHoloSobriete = modeSobre
+                modeHoloSobriete = modeSobre,
+                meilleurStadeCompagnon = meilleurStade
             )
-            val sauve = registre.sauverProfil(profil)
-            nouveauxIds.add(sauve.id)
 
-            registre.effacerHistorique(sauve.id)
             @Suppress("UNCHECKED_CAST")
             val histRaw = pMap["historique"] as? List<Map<String, Any?>> ?: emptyList()
-            for (hMap in histRaw) {
+            val hist = histRaw.map { hMap ->
                 @Suppress("UNCHECKED_CAST")
                 val seriesRaw = hMap["series"] as? List<Map<String, Any?>> ?: emptyList()
                 val series = seriesRaw.map { sMap ->
@@ -183,17 +193,13 @@ object SauvegardeJson {
                 @Suppress("UNCHECKED_CAST")
                 val ressRaw = hMap["ressentis"] as? Map<String, Any?> ?: emptyMap()
                 val ress = ressRaw.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
-
-                registre.ajouterSeance(
-                    sauve.id,
-                    SeanceFaite(
-                        dateMillis = (hMap["dateMillis"] as? Number)?.toLong() ?: 0L,
-                        nomJour = (hMap["nomJour"] as? String).orEmpty(),
-                        dureeSec = (hMap["dureeSec"] as? Number)?.toInt() ?: 0,
-                        series = series,
-                        dureesParExercice = durees,
-                        ressentis = ress
-                    )
+                SeanceFaite(
+                    dateMillis = (hMap["dateMillis"] as? Number)?.toLong() ?: 0L,
+                    nomJour = (hMap["nomJour"] as? String).orEmpty(),
+                    dureeSec = (hMap["dureeSec"] as? Number)?.toInt() ?: 0,
+                    series = series,
+                    dureesParExercice = durees,
+                    ressentis = ress
                 )
             }
 
@@ -207,7 +213,6 @@ object SauvegardeJson {
                     dernierGainMillis = (aMap["dernierGainMillis"] as? Number)?.toLong() ?: 0L
                 )
             }.toMap()
-            registre.sauverAutocollants(sauve.id, stickers)
 
             @Suppress("UNCHECKED_CAST")
             val peseesRaw = pMap["pesees"] as? List<Map<String, Any?>> ?: emptyList()
@@ -216,10 +221,8 @@ object SauvegardeJson {
                 val kg = (wMap["poidsKg"] as? Number)?.toDouble() ?: return@mapNotNull null
                 Pesee(d, kg)
             }
-            registre.sauverPesees(sauve.id, pesees)
 
             val prev = pMap["intentionPrevention"] as? String
-            registre.definirIntentionPrevention(sauve.id, prev)
 
             @Suppress("UNCHECKED_CAST")
             val routinesRaw = pMap["routinesFavorites"] as? List<Map<String, Any?>> ?: emptyList()
@@ -231,8 +234,21 @@ object SauvegardeJson {
                     ?.filter { Bibliotheque.parIdOuNull(it) != null }.orEmpty()
                 if (eids.isEmpty()) null else RoutineFavorite(rid, rnom, eids)
             }
-            registre.sauverRoutinesFavorites(sauve.id, routines)
-            importes++
+
+            ProfilPrepare(profil, hist, stickers, pesees, prev, routines)
+        }
+
+        // Phase 2 : écriture atomique une fois tout le JSON validé
+        val nouveauxIds = mutableListOf<String>()
+        for (item in prepares) {
+            val sauve = registre.sauverProfil(item.profil)
+            nouveauxIds.add(sauve.id)
+            registre.effacerEnCours(sauve.id)
+            registre.sauverHistorique(sauve.id, item.historique)
+            registre.sauverAutocollants(sauve.id, item.autocollants)
+            registre.sauverPesees(sauve.id, item.pesees)
+            registre.definirIntentionPrevention(sauve.id, item.prevention)
+            registre.sauverRoutinesFavorites(sauve.id, item.routines)
         }
 
         val actifImporte = root["actifId"] as? String
@@ -242,7 +258,11 @@ object SauvegardeJson {
             registre.definirActif(nouveauxIds.first())
         }
         (root["coachVocal"] as? Boolean)?.let { registre.definirCoachVocal(it) }
-        importes
+        @Suppress("UNCHECKED_CAST")
+        (root["bonusCoop"] as? List<Any?>)?.mapNotNull { (it as? Number)?.toLong() }?.let {
+            registre.sauverBonusCoopTimestamps(it)
+        }
+        prepares.size
     }
 
     private class ParseurJson(private val src: String) {

@@ -137,7 +137,10 @@ object Compagnons {
         }
 
         val stades = tousLesStades(profil.especeCompagnon)
-        val stadeActuel = stades.lastOrNull { semainesXp >= it.palierSemaines } ?: stades.first()
+        val stadeCalcule = stades.lastOrNull { semainesXp >= it.palierSemaines } ?: stades.first()
+        val niveauEffectif = maxOf(stadeCalcule.niveau, profil.meilleurStadeCompagnon)
+            .coerceIn(0, stades.lastIndex)
+        val stadeActuel = stades[niveauEffectif]
         val prochain = stades.getOrNull(stadeActuel.niveau + 1)
         val progression = if (prochain == null) {
             1f

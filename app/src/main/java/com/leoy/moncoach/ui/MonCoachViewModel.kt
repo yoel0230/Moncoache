@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.CheckInJour
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.DefiFinisherGroupe
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.JourProgramme
@@ -157,14 +158,19 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     }
 
     fun modifierProfil(maj: Profil) {
+        val ancien = _ui.value.profils.firstOrNull { it.id == maj.id }
         store.sauverProfil(maj)
         val profils = store.chargerProfils()
         val actifId = _ui.value.actif?.id
+        val modeMaj = if (maj.id == actifId && ancien != null && ancien.equipement != maj.equipement) {
+            maj.modeParDefaut()
+        } else _ui.value.modeJour
         _ui.update {
             it.copy(
                 profils = profils,
                 familleHistoriques = rechargerFamille(profils),
                 enEdition = null,
+                modeJour = modeMaj,
                 actifId = if (maj.id == actifId) maj.id else it.actifId
             )
         }
@@ -197,13 +203,26 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                     actifId = nouveauActifId,
                     historique = nouveauActifId?.let { id -> store.chargerHistorique(id) } ?: emptyList(),
                     autocollants = nouveauActifId?.let { id -> store.chargerAutocollants(id) } ?: emptyMap(),
+                    pesees = nouveauActifId?.let { id -> store.chargerPesees(id) } ?: emptyList(),
+                    routinesFavorites = nouveauActifId?.let { id -> store.chargerRoutinesFavorites(id) } ?: emptyList(),
+                    intentionPreventionId = nouveauActifId?.let { id -> store.intentionPrevention(id) },
                     modeJour = nouveauActif?.let { a -> store.modeDuJour(a.id) ?: a.modeParDefaut() } ?: ModeSeance.SALLE,
+                    checkInJour = CheckInJour(),
                     enCours = nouveauActifId?.let { id -> store.chargerEnCours(id) },
-                    seance = null
+                    seance = null,
+                    seanceGroupe = null,
+                    groupeFinisher = null
                 )
             }
         } else {
-            _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+            _ui.update {
+                it.copy(
+                    profils = profils,
+                    familleHistoriques = rechargerFamille(profils),
+                    seanceGroupe = null,
+                    groupeFinisher = null
+                )
+            }
         }
     }
 
@@ -220,10 +239,6 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     fun demarrerSeance(jour: JourProgramme) {
         val p = _ui.value.actif ?: return
         store.effacerEnCours(p.id)
-        val prevId = _ui.value.intentionPreventionId
-        if (prevId != null && jour.exercices.any { it.exerciceId == prevId }) {
-            store.definirIntentionPrevention(p.id, null)
-        }
         val etat = EtatSeance(jour)
         etat.autocollants = _ui.value.autocollants
         if (jour.exercices.isNotEmpty()) {
@@ -234,7 +249,6 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             it.copy(
                 enCours = null,
                 seance = etat,
-                intentionPreventionId = store.intentionPrevention(p.id),
                 onglet = OngletApp.SEANCE
             )
         }
@@ -266,19 +280,26 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
 
     fun terminerSeance(faite: SeanceFaite) {
         val p = _ui.value.actif ?: return
-        // Initialise debutCycleMillis au premier entraînement si 0
-        if (p.debutCycleMillis == 0L) {
-            store.sauverProfil(p.copy(debutCycleMillis = faite.dateMillis))
-        }
         store.ajouterSeance(p.id, faite)
         store.effacerEnCours(p.id)
-        val profils = store.chargerProfils()
         val hist = store.chargerHistorique(p.id)
+        val prevId = _ui.value.intentionPreventionId
+        if (prevId != null && faite.series.any { it.exerciceId == prevId }) {
+            store.definirIntentionPrevention(p.id, null)
+        }
+        val nouveauMaxStade = Compagnons.calculer(p, hist).stade.niveau
+        val majCycle = if (p.debutCycleMillis == 0L) faite.dateMillis else p.debutCycleMillis
+        val majStade = maxOf(p.meilleurStadeCompagnon, nouveauMaxStade)
+        if (majCycle != p.debutCycleMillis || majStade != p.meilleurStadeCompagnon) {
+            store.sauverProfil(p.copy(debutCycleMillis = majCycle, meilleurStadeCompagnon = majStade))
+        }
+        val profils = store.chargerProfils()
         _ui.update {
             it.copy(
                 profils = profils,
                 historique = hist,
                 familleHistoriques = rechargerFamille(profils),
+                intentionPreventionId = store.intentionPrevention(p.id),
                 enCours = null,
                 seance = null,
                 checkInJour = CheckInJour(),
@@ -362,10 +383,17 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     fun effacerHistorique() {
         val p = _ui.value.actif ?: return
         store.effacerHistorique(p.id)
+        store.effacerEnCours(p.id)
+        if (p.debutCycleMillis != 0L || p.meilleurStadeCompagnon != 0) {
+            store.sauverProfil(p.copy(debutCycleMillis = 0L, meilleurStadeCompagnon = 0))
+        }
+        val profils = store.chargerProfils()
         _ui.update {
             it.copy(
+                profils = profils,
                 historique = emptyList(),
-                familleHistoriques = rechargerFamille(it.profils)
+                enCours = null,
+                familleHistoriques = rechargerFamille(profils)
             )
         }
     }
@@ -437,11 +465,16 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
 
     fun terminerSeanceGroupePour(profilId: String, faite: SeanceFaite) {
         val groupe = _ui.value.seanceGroupe ?: return
+        if (groupe.estTermine(profilId)) return
         val cible = groupe.participants.firstOrNull { it.id == profilId } ?: return
-        if (cible.debutCycleMillis == 0L) {
-            store.sauverProfil(cible.copy(debutCycleMillis = faite.dateMillis))
-        }
         store.ajouterSeance(profilId, faite)
+        val histCible = store.chargerHistorique(profilId)
+        val nouveauMaxStade = Compagnons.calculer(cible, histCible).stade.niveau
+        val majCycle = if (cible.debutCycleMillis == 0L) faite.dateMillis else cible.debutCycleMillis
+        val majStade = maxOf(cible.meilleurStadeCompagnon, nouveauMaxStade)
+        if (majCycle != cible.debutCycleMillis || majStade != cible.meilleurStadeCompagnon) {
+            store.sauverProfil(cible.copy(debutCycleMillis = majCycle, meilleurStadeCompagnon = majStade))
+        }
         val toutFini = groupe.marquerTermine(profilId)
 
         val profils = store.chargerProfils()

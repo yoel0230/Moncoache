@@ -6,13 +6,16 @@ package com.leoy.moncoach.data
  * l'équivalent sûr du même groupe (souvent le `remplacementId`) prend la place.
  */
 private val IDS_JUNIOR_INTERDITS = setOf(
-    "squat-barre",        // squat à la barre
-    "dev-couche-barre",   // développé couché à la barre
-    "rowing-barre",       // rowing barre penché
-    "dev-militaire-barre",// développé militaire à la barre
-    "curl-barre",         // curl à la barre
-    "barre-front",        // barre au front (barre au-dessus du visage)
-    "presse-jambes"       // presse à jambes (machine lourde)
+    "squat-barre",           // squat à la barre
+    "dev-couche-barre",      // développé couché à la barre
+    "rowing-barre",          // rowing barre penché
+    "dev-militaire-barre",   // développé militaire à la barre
+    "curl-barre",            // curl à la barre
+    "barre-front",           // barre au front (barre au-dessus du visage)
+    "presse-jambes",         // presse à jambes (machine lourde)
+    "souleve-roumain-barre", // soulevé roumain à la barre (charnière lourde)
+    "good-morning",          // good morning à la barre (charge axiale dos)
+    "hip-thrust"             // hip thrust barre/charge lourde sur les hanches
 )
 
 private fun ex(
@@ -388,10 +391,16 @@ object Bibliotheque {
         if (limites.isEmpty()) return false
         return limites.any { limite ->
             when (limite) {
-                "dos" -> e.animationPattern == AnimationPattern.HINGE || e.id == "rowing-barre"
+                "dos" -> e.id in setOf(
+                    "squat-barre", "rowing-barre", "souleve-roumain-barre",
+                    "good-morning", "souleve-terre-halteres"
+                )
                 "genoux" -> e.compose && (e.animationPattern == AnimationPattern.SQUAT || e.animationPattern == AnimationPattern.LUNGE)
                 "epaules" -> e.animationPattern == AnimationPattern.PUSH_VERTICAL
-                "poignets" -> e.id == "pompes" || e.id == "planche" || e.id == "mountain-climbers"
+                "poignets" -> e.id in setOf(
+                    "pompes", "pompes-genoux", "pompes-declinees", "pompes-diamant",
+                    "pike-pompes", "burpees", "dips", "dips-barre-fixe", "mountain-climbers"
+                )
                 else -> false
             }
         }

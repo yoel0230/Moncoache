@@ -35,13 +35,15 @@ object Moteur {
     const val RESSENTI_OK = "OK"
     const val RESSENTI_FACILE = "FACILE"
 
-    /** Fourchette de reps cible selon l'objectif (bas, haut). */
-    fun fourchette(p: Profil, compose: Boolean): IntRange = when (p.objectif) {
-        Objectif.FORCE -> 4..6
-        Objectif.MASSE -> 8..12
-        Objectif.PERTE -> 12..15
-        Objectif.FORME -> 8..12
-    }
+    /** Fourchette de reps cible selon l'objectif (bas, haut). Toujours 8-15 pour Junior (< 14 ans). */
+    fun fourchette(p: Profil, compose: Boolean): IntRange =
+        if (p.estJunior()) 8..15
+        else when (p.objectif) {
+            Objectif.FORCE -> 4..6
+            Objectif.MASSE -> 8..12
+            Objectif.PERTE -> 12..15
+            Objectif.FORME -> 8..12
+        }
 
     /** 1RM estimé (Epley) : charge x (1 + reps/30). 0 si pas de charge. */
     fun unRM(chargeKg: Double, reps: Int): Double =
@@ -123,16 +125,14 @@ object Moteur {
     }
 
     /**
-     * Rupture de rythme : l'utilisateur s'entraînait il y a 8-14 jours mais
-     * RIEN la semaine écoulée -> reprise en douceur (décharge anticipée).
-     * (Un simple compteur « attendues - faites » déclencherait à tort en
-     * milieu de semaine, quand les séances restantes ne sont pas encore dues.)
+     * Rupture de rythme : aucune séance dans les 7 derniers jours alors que
+     * le profil a déjà un historique -> reprise en douceur (décharge anticipée),
+     * quelle que soit la durée de la pause (>= 7 j).
      */
     fun ruptureDeRythme(hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Boolean {
+        if (hist.isEmpty()) return false
         val jourMs = 86_400_000L
-        val actifAvant = hist.any { it.dateMillis in (maintenantMillis - 14 * jourMs) until (maintenantMillis - 7 * jourMs) }
-        val rienCetteSemaine = hist.none { it.dateMillis >= maintenantMillis - 7 * jourMs }
-        return actifAvant && rienCetteSemaine
+        return hist.none { it.dateMillis >= maintenantMillis - 7L * jourMs }
     }
 
     fun estSemaineDecharge(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Boolean =
@@ -237,9 +237,22 @@ object Moteur {
                     // Arrondi vers le BAS au palier de 2,5 : un arrondi au plus
                     // proche pourrait dépasser le plafond de +10 %.
                     val proposee = kotlin.math.floor(minOf(charge + pas, plafond) / 2.5) * 2.5
-                    charge = maxOf(charge, proposee)
-                    explication = "+${fmt(charge - chargeReelle)} kg : tu as fait ${dernieres.size}×${f.last} la dernière fois."
-                    reps = f.first
+                    when {
+                        proposee > charge -> {
+                            charge = proposee
+                            explication = "+${fmt(charge - chargeReelle)} kg : tu as fait ${dernieres.size}×${f.last} la dernière fois."
+                            reps = f.first
+                        }
+                        dernieres.all { it.reps >= f.last + 2 } -> {
+                            charge = arrondir25(charge + pas)
+                            explication = "+${fmt(charge - chargeReelle)} kg mérités après ${dernieres.size}×${dernieres.minOf { it.reps }} reps."
+                            reps = f.first
+                        }
+                        else -> {
+                            reps = (dernieres.maxOf { it.reps } + 1).coerceAtMost(f.last + 2)
+                            explication = "+1 rep ($reps visées à ${fmt(charge)} kg) avant le prochain palier."
+                        }
+                    }
                 } else {
                     reps = f.last + 1
                     explication = "+1 rep : tu as atteint le haut de la fourchette (${f.last} reps) la dernière fois."
@@ -257,7 +270,12 @@ object Moteur {
         // ---- Autorégulation : le ressenti prime, surtout en négatif ----
         when (dernierRessenti(hist, e.id)) {
             RESSENTI_DUR -> {
-                if (charge != null && charge > 0) charge = maxOf(2.5, arrondir25(charge * 0.95))
+                if (!doubleEchec && charge != null && charge > 0) {
+                    val base = if (chargeReelle > 0.0) chargeReelle else charge
+                    charge = maxOf(2.5, arrondir25(base * 0.95))
+                } else if (toutesEnHaut) {
+                    reps = f.first
+                }
                 series = maxOf(1, series - 1)
                 explication = "C'était trop dur la dernière fois : charge -5 % et une série de moins."
             }
@@ -265,7 +283,8 @@ object Moteur {
                 if (!doubleEchec && !toutesEnBas) {
                     if (charge != null && charge > 0) {
                         val plafond = chargeReelle * 1.10
-                        charge = maxOf(charge ?: 0.0, minOf(arrondir25((charge ?: 0.0) + 2.5), if (plafond > 0) plafond else (charge ?: 0.0) + 2.5))
+                        val cibleBrute = minOf((charge ?: 0.0) + 2.5, if (plafond > 0) plafond else (charge ?: 0.0) + 2.5)
+                        charge = maxOf(charge ?: 0.0, arrondir25(cibleBrute))
                         explication = "C'était trop facile la dernière fois : on ajoute un peu de charge."
                     } else {
                         reps += 1
@@ -280,14 +299,19 @@ object Moteur {
             if (charge != null && charge > 0) charge = arrondir25(charge * 0.9)
             explication = "Semaine de décharge : volume réduit pour récupérer et mieux repartir. ($explication)"
         }
-        // ---- Garde JUNIOR : jamais au-delà du plafond Conseils, jamais d'augmentation forcée ----
+        // ---- Garde JUNIOR : jamais au-delà du plafond Conseils, reps 8..15, pas d'augmentation forcée ----
         if (p.estJunior()) {
             val plafondJunior = Conseils.chargeSuggeree(e, p)
+            val chargeAvantJunior = charge
             charge = when {
                 plafondJunior == null -> null
                 charge == null -> plafondJunior
                 else -> minOf(charge, plafondJunior)
             }
+            if (chargeAvantJunior != null && charge != null && charge < chargeAvantJunior && explication.startsWith("+")) {
+                explication = "Mode Junior : charge plafonnée à ${fmt(charge)} kg pour privilégier la technique."
+            }
+            reps = reps.coerceIn(8, 15)
             series = series.coerceIn(2, 3)
         }
         return Cible(series, reps, f.last, charge, base.reposSec, explication)
@@ -302,10 +326,10 @@ object Moteur {
             repsCible = c.repsCible,
             repsMax = c.repsMax,
             dureeCibleSec = if (e.aDuree) c.repsCible else plan.dureeCibleSec,
-            repsLabel = if (e.aDuree) {
-                if (e.intervalles) plan.repsLabel else "Tenir ${Durees.format(c.repsCible)}"
-            } else {
-                "${c.repsCible} reps (fourchette ${fourchette(p, e.compose).first}-${fourchette(p, e.compose).last})"
+            repsLabel = when {
+                e.aDuree -> if (e.intervalles) plan.repsLabel else "Tenir ${Durees.format(c.repsCible)}"
+                p.estJunior() -> "${c.repsCible} reps — technique d'abord"
+                else -> "${c.repsCible} reps (fourchette ${fourchette(p, e.compose).first}-${fourchette(p, e.compose).last})"
             },
             chargeSuggereeKg = c.chargeKg,
             explication = c.explication

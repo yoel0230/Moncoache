@@ -154,7 +154,9 @@ data class Profil(
     val styleMentor: StyleMentor = StyleMentor.BIENVEILLANT,
     // v8.0 : compagnon évolutif « Les Gardiens du Mouvement ».
     val especeCompagnon: EspeceCompagnon = EspeceCompagnon.PYROX,
-    val modeHoloSobriete: Boolean = false
+    val modeHoloSobriete: Boolean = false,
+    // v8.1 : stade maximum déjà atteint (garantit la monotonie même si la cible hebdo change).
+    val meilleurStadeCompagnon: Int = 0
 ) {
     fun estComplet(): Boolean = age != null && poidsKg != null
 
@@ -232,7 +234,8 @@ data class SeanceEnCours(
     val logs: List<SerieFaite>,
     val dureesExo: Map<String, Int> = emptyMap(),
     val ressentis: Map<String, String> = emptyMap(),
-    val remplacements: Map<Int, String> = emptyMap()
+    val remplacements: Map<Int, String> = emptyMap(),
+    val plansIds: List<String> = emptyList()
 )
 
 data class SeanceFaite(

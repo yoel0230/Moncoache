@@ -59,11 +59,13 @@ internal fun EcranBilanSeance(
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
-    val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
+    val duree = remember(etat.finMillis, etat.debutMillis) {
+        (((etat.finMillis ?: System.currentTimeMillis()) - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
+    }
     val volume = etat.logs.sumOf { it.reps * it.poidsKg }
     val seancePreview = remember(etat.logs.size, duree) {
         SeanceFaite(
-            System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
+            etat.finMillis ?: System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
             dureesParExercice = etat.dureesExo.toMap(),
             ressentis = etat.ressentis.toMap()
         )
@@ -317,15 +319,7 @@ internal fun EcranBilanSeance(
     Spacer(Modifier.height(14.dp))
     BoutonPrincipal(
         texte = "Enregistrer et retour à l'accueil",
-        onClick = {
-            onTerminee(
-                SeanceFaite(
-                    System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
-                    dureesParExercice = etat.dureesExo.toMap(),
-                    ressentis = etat.ressentis.toMap()
-                )
-            )
-        },
+        onClick = { onTerminee(seancePreview) },
         modifier = Modifier.fillMaxWidth()
     )
 }

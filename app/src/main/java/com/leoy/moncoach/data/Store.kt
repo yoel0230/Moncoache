@@ -61,17 +61,17 @@ class RegistreProfils(private val e: Entrepot) {
         .replace("%3B", ";").replace("%7C", "|").replace("%25", "%")
 
     private fun profilEnLigne(p: Profil): String = listOf(
-        p.id, esc(p.prenom), p.objectif.name, p.niveau.name, p.equipement.name,
+        esc(p.id), esc(p.prenom), p.objectif.name, p.niveau.name, p.equipement.name,
         p.joursParSemaine.toString(), p.age?.toString() ?: "", p.poidsKg?.toString() ?: "",
         p.couleurIndex.toString(), p.iconeIndex.toString(),
         // v3.1 : équipements maison (vélo stationnaire / barre fixe)
         p.veloStationnaire.toString(), p.barreFixe.toString(),
         // v4.0 : exclusions, limites, début de cycle (absents des lignes v3.x -> valeurs par défaut)
-        p.exercicesExclus.joinToString(","), p.limites.joinToString(","), p.debutCycleMillis.toString(),
+        p.exercicesExclus.joinToString(",") { esc(it) }, p.limites.joinToString(",") { esc(it) }, p.debutCycleMillis.toString(),
         // v5.0 : style du coach-mentor
         p.styleMentor.name,
-        // v8.0 : compagnon évolutif
-        p.especeCompagnon.name, p.modeHoloSobriete.toString()
+        // v8.0 : compagnon évolutif & v8.1 : stade max atteint
+        p.especeCompagnon.name, p.modeHoloSobriete.toString(), p.meilleurStadeCompagnon.toString()
     ).joinToString("|")
 
     private fun ligneEnProfil(ligne: String): Profil? = try {
@@ -83,15 +83,15 @@ class RegistreProfils(private val e: Entrepot) {
             joursParSemaine = c[5].toInt(),
             age = c[6].toIntOrNull(),
             poidsKg = c[7].toDoubleOrNull(),
-            id = c[0],
+            id = unesc(c[0]),
             prenom = unesc(c[1]),
             couleurIndex = c.getOrNull(8)?.toIntOrNull() ?: 0,
             iconeIndex = c.getOrNull(9)?.toIntOrNull() ?: 0,
             // Lignes v3.0 (sans ces champs) : false par défaut — la salle inclut déjà tout sur place.
             veloStationnaire = c.getOrNull(10)?.toBoolean() ?: false,
             barreFixe = c.getOrNull(11)?.toBoolean() ?: false,
-            exercicesExclus = c.getOrNull(12)?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
-            limites = c.getOrNull(13)?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
+            exercicesExclus = c.getOrNull(12)?.split(",")?.filter { it.isNotBlank() }?.map { unesc(it) }?.toSet() ?: emptySet(),
+            limites = c.getOrNull(13)?.split(",")?.filter { it.isNotBlank() }?.map { unesc(it) }?.toSet() ?: emptySet(),
             debutCycleMillis = c.getOrNull(14)?.toLongOrNull() ?: 0L,
             styleMentor = c.getOrNull(15)?.let { nom ->
                 try { StyleMentor.valueOf(nom) } catch (_: Exception) { null }
@@ -99,7 +99,8 @@ class RegistreProfils(private val e: Entrepot) {
             especeCompagnon = c.getOrNull(16)?.let { nom ->
                 try { EspeceCompagnon.valueOf(nom) } catch (_: Exception) { null }
             } ?: EspeceCompagnon.PYROX,
-            modeHoloSobriete = c.getOrNull(17)?.toBoolean() ?: false
+            modeHoloSobriete = c.getOrNull(17)?.toBoolean() ?: false,
+            meilleurStadeCompagnon = c.getOrNull(18)?.toIntOrNull() ?: 0
         )
     } catch (ex: Exception) { null }
 
@@ -157,7 +158,9 @@ class RegistreProfils(private val e: Entrepot) {
     fun supprimerProfil(id: String): Boolean {
         val liste = profils()
         if (liste.size <= 1 || liste.none { it.id == id }) return false
-        sauverProfils(liste.filter { it.id != id })
+        val etaitActif = e.lire(CLE_ACTIF) == id
+        val restants = liste.filter { it.id != id }
+        sauverProfils(restants)
         e.supprimer(cleHistorique(id))
         e.supprimer(cleMode(id))
         e.supprimer(cleAutocollants(id))
@@ -165,7 +168,7 @@ class RegistreProfils(private val e: Entrepot) {
         e.supprimer(clePesees(id))
         e.supprimer(cleRoutines(id))
         e.supprimer(clePrevention(id))
-        if (idActif() == id) definirActif(profils().first().id)
+        if (etaitActif || idActif() == null) definirActif(restants.first().id)
         return true
     }
 
@@ -186,6 +189,14 @@ class RegistreProfils(private val e: Entrepot) {
     fun ajouterSeance(id: String, s: SeanceFaite) {
         val hist = (listOf(s) + historique(id)).sortedByDescending { it.dateMillis }
         e.ecrire(cleHistorique(id), hist.joinToString("\n") { seanceEnLigne(it) })
+    }
+
+    fun sauverHistorique(id: String, liste: List<SeanceFaite>) {
+        if (liste.isEmpty()) {
+            e.supprimer(cleHistorique(id))
+        } else {
+            e.ecrire(cleHistorique(id), liste.sortedByDescending { it.dateMillis }.joinToString("\n") { seanceEnLigne(it) })
+        }
     }
 
     fun effacerHistorique(id: String) { e.supprimer(cleHistorique(id)) }
@@ -231,9 +242,10 @@ class RegistreProfils(private val e: Entrepot) {
         val durees = s.dureesExo.entries.joinToString(",") { "${it.key}=${it.value}" }
         val ressentis = s.ressentis.entries.joinToString(",") { "${it.key}=${it.value}" }
         val remplacements = s.remplacements.entries.joinToString(",") { "${it.key}=${it.value}" }
+        val plansIds = s.plansIds.joinToString(",") { esc(it) }
         return listOf(
             s.debutMillis, s.majMillis, esc(s.nomJour), s.indexExo, s.indexSerie,
-            series, durees, ressentis, remplacements
+            series, durees, ressentis, remplacements, plansIds
         ).joinToString("|")
     }
 
@@ -258,7 +270,8 @@ class RegistreProfils(private val e: Entrepot) {
             logs = logs,
             dureesExo = paires(c.getOrNull(6)).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
             ressentis = paires(c.getOrNull(7)).toMap(),
-            remplacements = paires(c.getOrNull(8)).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+            remplacements = paires(c.getOrNull(8)).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap(),
+            plansIds = c.getOrNull(9)?.split(",")?.filter { it.isNotBlank() }?.map { unesc(it) } ?: emptyList()
         )
     } catch (ex: Exception) { null }
 
@@ -365,6 +378,14 @@ class RegistreProfils(private val e: Entrepot) {
         val debutSemaine = Dates.debutSemaineLundiMillis(maintenantMillis)
         return e.lire(CLE_BONUS_DUO)?.split(",")?.mapNotNull { it.toLongOrNull() }
             ?.count { it >= debutSemaine } ?: 0
+    }
+
+    fun bonusCoopTimestamps(): List<Long> =
+        e.lire(CLE_BONUS_DUO)?.split(",")?.mapNotNull { it.toLongOrNull() }.orEmpty()
+
+    fun sauverBonusCoopTimestamps(timestamps: List<Long>) {
+        if (timestamps.isEmpty()) e.supprimer(CLE_BONUS_DUO)
+        else e.ecrire(CLE_BONUS_DUO, timestamps.take(40).joinToString(","))
     }
 
     /**
