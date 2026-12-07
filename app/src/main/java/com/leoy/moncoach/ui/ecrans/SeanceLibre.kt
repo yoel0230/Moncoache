@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +35,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -151,24 +154,34 @@ fun EcranSeanceLibre(
                     Row(
                         Modifier.clip(RoundedCornerShape(12.dp))
                             .background(palette.surface2)
-                            .border(1.dp, palette.bordureFine, RoundedCornerShape(12.dp))
-                            .clickable {
-                                val exos = r.exerciceIds.mapNotNull { Bibliotheque.parIdOuNull(it) }
-                                    .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
-                                if (exos.isNotEmpty()) onLancer(construireJour(r.nom, exos))
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            .border(1.dp, palette.bordureFine, RoundedCornerShape(12.dp)),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("▶ ${r.nom} (${r.exerciceIds.size})", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
-                        Text(
-                            "×",
-                            color = palette.texteTertiaire,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp,
-                            modifier = Modifier.clickable { onSupprimerRoutine(r.id) }.padding(horizontal = 2.dp)
-                        )
+                        Box(
+                            Modifier.defaultMinSize(minHeight = 48.dp)
+                                .clickable {
+                                    val exos = r.exerciceIds.mapNotNull { Bibliotheque.parIdOuNull(it) }
+                                        .filter { !profil.estJunior() || Bibliotheque.juniorSafe(it) }
+                                    if (exos.isNotEmpty()) onLancer(construireJour(r.nom, exos))
+                                }
+                                .padding(start = 12.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("▶ ${r.nom} (${r.exerciceIds.size})", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 12.5.sp)
+                        }
+                        Box(
+                            Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                .clickable { onSupprimerRoutine(r.id) }
+                                .semantics { contentDescription = "Supprimer la routine ${r.nom}" },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "×",
+                                color = palette.texteTertiaire,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
+                            )
+                        }
                     }
                 }
             }

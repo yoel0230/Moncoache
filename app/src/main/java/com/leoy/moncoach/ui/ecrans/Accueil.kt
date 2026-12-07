@@ -464,13 +464,16 @@ fun EcranAccueil(
                                 Spacer(Modifier.height(10.dp))
                                 Row(
                                     Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                        Text("$dureeEstimeeMin\u00A0min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
-                                        Text("${jour.exercices.size}\u00A0exos", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
-                                        Text("$totalSeries\u00A0séries", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, style = StyleTabulaire)
+                                    Row(
+                                        Modifier.weight(1f),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text("$dureeEstimeeMin\u00A0min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, style = StyleTabulaire, maxLines = 1, softWrap = false)
+                                        Text("${jour.exercices.size}\u00A0exos", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, style = StyleTabulaire, maxLines = 1, softWrap = false)
+                                        Text("$totalSeries\u00A0sér.", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 13.5.sp, style = StyleTabulaire, maxLines = 1, softWrap = false)
                                     }
                                     Box(
                                         Modifier.clip(CircleShape)
@@ -711,17 +714,28 @@ fun EcranAccueil(
             }
         }
 
-        // ---------- Statistiques compactes sans casse de ligne ----------
+        // ---------- Statistiques compactes sans casse de ligne + Série Protégée ----------
         item {
             EntreeCascade(9) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
-                    if (profil.estJunior()) {
-                        StatCarteV2("Étoiles", "${Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
-                    } else {
-                        StatCarteV2("Volume", fmtTonnageCompact(volumeTotal), OrangeAccent, Modifier.weight(1f))
+                val cibleSem = if (profil.estJunior()) minOf(profil.joursParSemaine, 3) else profil.joursParSemaine
+                val serieProt = remember(historique, cibleSem) { Stats.serieProtegee(historique, cibleSem) }
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                        StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
+                        if (profil.estJunior()) {
+                            StatCarteV2("Étoiles", "${Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
+                            StatCarteV2("Série", "${serieProt.semainesConsecutives}\u00A0sem.", RoseAccent, Modifier.weight(1f))
+                        } else {
+                            StatCarteV2("Volume", fmtTonnageCompact(volumeTotal), OrangeAccent, Modifier.weight(1f))
+                            StatCarteV2("Records", "${Stats.records(historique).size}", RoseAccent, Modifier.weight(1f))
+                        }
                     }
-                    StatCarteV2("Records", "${Stats.records(historique).size}", RoseAccent, Modifier.weight(1f))
+                    Text(
+                        if (serieProt.semaineValidee) "Série protégée : ${serieProt.semainesConsecutives} sem. d'affilée · objectif semaine atteint (${serieProt.seancesCetteSemaine}/${serieProt.cibleSemaine})"
+                        else "Série protégée : ${serieProt.semainesConsecutives} sem. · ${serieProt.seancesCetteSemaine}/${serieProt.cibleSemaine} cette semaine (jours de repos protégés)",
+                        color = TexteDoux,
+                        fontSize = 12.sp
+                    )
                 }
             }
         }

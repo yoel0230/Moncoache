@@ -115,6 +115,11 @@ enum class ModeSeance(val label: String) {
     SALLE("Salle de sport"), SANS_MATERIEL("Sans matériel")
 }
 
+/** Préférence d'apparence choisie dans Profil (v8.1). */
+enum class ModeTheme(val label: String) {
+    SYSTEME("Système"), SOMBRE("Sombre"), CLAIR("Clair")
+}
+
 /** Voix et approche pédagogique du coach-mentor (v5.0). */
 enum class StyleMentor(val label: String, val description: String) {
     BIENVEILLANT("Mentor Bienveillant", "Constance, écoute et progression durable"),

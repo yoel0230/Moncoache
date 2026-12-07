@@ -10,6 +10,7 @@ import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeSeance
+import com.leoy.moncoach.data.ModeTheme
 import com.leoy.moncoach.data.Pesee
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
@@ -46,6 +47,7 @@ data class EtatUiMonCoach(
     val modeJour: ModeSeance = ModeSeance.SALLE,
     val checkInJour: CheckInJour = CheckInJour(),
     val coachVocal: Boolean = false,
+    val modeTheme: ModeTheme = ModeTheme.SYSTEME,
     val enCours: SeanceEnCours? = null,
     val seance: EtatSeance? = null,
     val seanceGroupe: EtatSeanceGroupe? = null,
@@ -90,6 +92,7 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             familleHistoriques = famille,
             modeJour = modeJour,
             coachVocal = store.coachVocalActif(),
+            modeTheme = store.modeTheme(),
             enCours = enCours
         )
     }
@@ -311,7 +314,7 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
     fun abandonnerSeanceActive() {
         val p = _ui.value.actif ?: return
         store.effacerEnCours(p.id)
-        _ui.update { it.copy(enCours = null, seance = null) }
+        _ui.update { it.copy(enCours = null, seance = null, onglet = OngletApp.ACCUEIL) }
     }
 
     fun mettreEnPauseSeance() {
@@ -420,6 +423,11 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         _ui.update { it.copy(coachVocal = nouveau) }
     }
 
+    fun definirModeTheme(mode: ModeTheme) {
+        store.definirModeTheme(mode)
+        _ui.update { it.copy(modeTheme = mode) }
+    }
+
     fun ouvrirSeanceLibre(ouvert: Boolean) {
         _ui.update { it.copy(montreSeanceLibre = ouvert) }
     }
@@ -445,11 +453,6 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                 onglet = OngletApp.SEANCE
             )
         }
-    }
-
-    fun demarrerSeanceDuo(partenaire: Profil, jourA: JourProgramme, jourB: JourProgramme) {
-        val a = _ui.value.actif ?: return
-        demarrerSeanceGroupe(listOf(a to jourA, partenaire to jourB))
     }
 
     fun historiquePour(profilId: String): List<SeanceFaite> =

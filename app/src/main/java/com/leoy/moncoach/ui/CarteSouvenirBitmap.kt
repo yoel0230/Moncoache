@@ -28,6 +28,12 @@ import java.util.Locale
  */
 object CarteSouvenirBitmap {
 
+    private fun tronquer(texte: String, paint: Paint, largeurMax: Float): String {
+        if (texte.isEmpty() || largeurMax <= 0f || paint.measureText(texte) <= largeurMax) return texte
+        val nb = paint.breakText(texte, true, (largeurMax - paint.measureText("…")).coerceAtLeast(1f), null)
+        return texte.take(nb.coerceAtLeast(1)) + "…"
+    }
+
     fun generer(
         seance: SeanceFaite,
         profil: Profil,
@@ -70,6 +76,9 @@ object CarteSouvenirBitmap {
         }
         canvas.drawText("MONCOACH · BILAN ATHLÉTIQUE", 88f, 156f, tMarque)
 
+        val medX0 = w - 272f
+        val medY0 = 92f
+        val medTaille = 156f
         val fmtDate = SimpleDateFormat("EEEE d MMMM yyyy", Locale.CANADA_FRENCH)
         val dateStr = fmtDate.format(Date(seance.dateMillis)).replaceFirstChar { it.uppercase() }
         val tDoux = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -77,20 +86,16 @@ object CarteSouvenirBitmap {
             textSize = 26f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
         }
-        canvas.drawText("${profil.nomAffiche()} · $dateStr", 88f, 202f, tDoux)
+        canvas.drawText(tronquer("${profil.nomAffiche()} · $dateStr", tDoux, medX0 - 112f), 88f, 202f, tDoux)
 
         val tTitre = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = 0xFFF1F5F9.toInt()
             textSize = 62f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val nomCourt = if (seance.nomJour.length > 16) seance.nomJour.take(15) + "…" else seance.nomJour
-        canvas.drawText(nomCourt, 88f, 294f, tTitre)
+        canvas.drawText(tronquer(seance.nomJour, tTitre, medX0 - 112f), 88f, 294f, tTitre)
 
         // Médaillon Gardien Évolutif v8.0 en haut à droite
-        val medX0 = w - 272f
-        val medY0 = 92f
-        val medTaille = 156f
         val medRect = RectF(medX0, medY0, medX0 + medTaille, medY0 + medTaille)
         val pMedFond = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A0E12.toInt() }
         val pMedBord = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -122,7 +127,8 @@ object CarteSouvenirBitmap {
             if (etatComp.chromatique) append(" ✨")
             if (couronneTribu) append(" ♛")
         }
-        canvas.drawText("${etatComp.stade.nom} · St.${etatComp.stade.niveau}$tagExtra", medX0 + medTaille / 2f, medY0 + medTaille + 28f, tGardien)
+        val libGardien = tronquer("${etatComp.stade.nom} · St.${etatComp.stade.niveau}$tagExtra", tGardien, medTaille + 44f)
+        canvas.drawText(libGardien, medX0 + medTaille / 2f, medY0 + medTaille + 28f, tGardien)
 
         // 3 tuiles KPI
         val junior = profil.estJunior()
@@ -164,7 +170,7 @@ object CarteSouvenirBitmap {
             textSize = 32f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        canvas.drawText(groupes.joinToString("  ·  ").ifBlank { "Corps complet" }, 88f, 614f, tCorps)
+        canvas.drawText(tronquer(groupes.joinToString("  ·  ").ifBlank { "Corps complet" }, tCorps, w - 176f), 88f, 614f, tCorps)
 
         // Exercices clés (jusqu'à 4)
         canvas.drawText("MOUVEMENTS VALIDÉS", 88f, 690f, tSection)
@@ -184,7 +190,7 @@ object CarteSouvenirBitmap {
             } else {
                 "${series.size} $motS"
             }
-            canvas.drawText("• $nomExo ($detail)", 88f, yExo, tExo)
+            canvas.drawText(tronquer("• $nomExo ($detail)", tExo, w - 176f), 88f, yExo, tExo)
             yExo += 46f
         }
 
@@ -203,7 +209,7 @@ object CarteSouvenirBitmap {
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
         canvas.drawCircle(124f, 990f, 10f, if (!junior && nbRec > 0) pCitron else pOrange)
-        canvas.drawText(texteBas, 150f, 999f, tBas)
+        canvas.drawText(tronquer(texteBas, tBas, w - 262f), 150f, 999f, tBas)
 
         return bmp
     }

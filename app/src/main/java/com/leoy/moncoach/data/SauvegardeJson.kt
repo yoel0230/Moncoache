@@ -115,7 +115,32 @@ object SauvegardeJson {
         }
     }
 
-    fun importer(registre: RegistreProfils, json: String): Result<Int> = runCatching {
+    data class ApercuSauvegarde(
+        val version: Int,
+        val nbProfils: Int,
+        val nomsProfils: List<String>,
+        val nbSeances: Int,
+        val nbBonusCoop: Int
+    )
+
+    private data class ProfilPrepare(
+        val profil: Profil,
+        val historique: List<SeanceFaite>,
+        val autocollants: Map<String, Autocollant>,
+        val pesees: List<Pesee>,
+        val prevention: String?,
+        val routines: List<RoutineFavorite>
+    )
+
+    private data class SauvegardeParsee(
+        val version: Int,
+        val actifId: String?,
+        val coachVocal: Boolean?,
+        val bonusCoop: List<Long>?,
+        val prepares: List<ProfilPrepare>
+    )
+
+    private fun parserSauvegarde(json: String): SauvegardeParsee {
         val root = ParseurJson(json).parseObject()
         val version = (root["version"] as? Number)?.toInt() ?: error("Champ 'version' manquant")
         require(version in 1..8) { "Version de sauvegarde non supportée : $version" }
@@ -124,16 +149,6 @@ object SauvegardeJson {
         val profilsRaw = root["profils"] as? List<Map<String, Any?>> ?: error("Liste 'profils' invalide")
         require(profilsRaw.isNotEmpty()) { "Aucun profil dans la sauvegarde" }
 
-        data class ProfilPrepare(
-            val profil: Profil,
-            val historique: List<SeanceFaite>,
-            val autocollants: Map<String, Autocollant>,
-            val pesees: List<Pesee>,
-            val prevention: String?,
-            val routines: List<RoutineFavorite>
-        )
-
-        // Phase 1 : parsing & validation complètes en mémoire (import 100 % atomique)
         val prepares = profilsRaw.map { pMap ->
             val idBrut = (pMap["id"] as? String).orEmpty()
             val objectif = Objectif.valueOf((pMap["objectif"] as? String) ?: Objectif.FORME.name)
@@ -238,9 +253,34 @@ object SauvegardeJson {
             ProfilPrepare(profil, hist, stickers, pesees, prev, routines)
         }
 
+        @Suppress("UNCHECKED_CAST")
+        val bonusCoop = (root["bonusCoop"] as? List<Any?>)?.mapNotNull { (it as? Number)?.toLong() }
+        return SauvegardeParsee(
+            version = version,
+            actifId = root["actifId"] as? String,
+            coachVocal = root["coachVocal"] as? Boolean,
+            bonusCoop = bonusCoop,
+            prepares = prepares
+        )
+    }
+
+    fun apercu(json: String): Result<ApercuSauvegarde> = runCatching {
+        val parsed = parserSauvegarde(json)
+        ApercuSauvegarde(
+            version = parsed.version,
+            nbProfils = parsed.prepares.size,
+            nomsProfils = parsed.prepares.map { it.profil.nomAffiche() },
+            nbSeances = parsed.prepares.sumOf { it.historique.size },
+            nbBonusCoop = parsed.bonusCoop?.size ?: 0
+        )
+    }
+
+    fun importer(registre: RegistreProfils, json: String): Result<Int> = runCatching {
+        val parsed = parserSauvegarde(json)
+
         // Phase 2 : écriture atomique une fois tout le JSON validé
         val nouveauxIds = mutableListOf<String>()
-        for (item in prepares) {
+        for (item in parsed.prepares) {
             val sauve = registre.sauverProfil(item.profil)
             nouveauxIds.add(sauve.id)
             registre.effacerEnCours(sauve.id)
@@ -251,18 +291,15 @@ object SauvegardeJson {
             registre.sauverRoutinesFavorites(sauve.id, item.routines)
         }
 
-        val actifImporte = root["actifId"] as? String
+        val actifImporte = parsed.actifId
         if (actifImporte != null && actifImporte in nouveauxIds) {
             registre.definirActif(actifImporte)
         } else if (nouveauxIds.isNotEmpty()) {
             registre.definirActif(nouveauxIds.first())
         }
-        (root["coachVocal"] as? Boolean)?.let { registre.definirCoachVocal(it) }
-        @Suppress("UNCHECKED_CAST")
-        (root["bonusCoop"] as? List<Any?>)?.mapNotNull { (it as? Number)?.toLong() }?.let {
-            registre.sauverBonusCoopTimestamps(it)
-        }
-        prepares.size
+        parsed.coachVocal?.let { registre.definirCoachVocal(it) }
+        parsed.bonusCoop?.let { registre.sauverBonusCoopTimestamps(it) }
+        parsed.prepares.size
     }
 
     private class ParseurJson(private val src: String) {

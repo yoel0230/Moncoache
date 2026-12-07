@@ -132,6 +132,9 @@ object Programme {
 
     private fun genererBrut(p: Profil, equipement: Equipement, s: Schema, semaine: Int = 0): List<JourProgramme> {
         return when (p.joursParSemaine) {
+            1 -> listOf(
+                jour("Full Body", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS, Groupe.ABDOS), semaine)
+            )
             2 -> listOf(
                 jour("Full Body A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.BRAS, Groupe.ABDOS), semaine),
                 jour("Full Body B", p, equipement, s, listOf(Groupe.DOS, Groupe.JAMBES, Groupe.EPAULES, Groupe.PECTORAUX, Groupe.ABDOS), semaine)
@@ -289,8 +292,15 @@ object Programme {
         val programme = genererBrut(p, p.equipement, schema(p))
         if (programme.isEmpty()) return null
         val derniere = historique.maxByOrNull { it.dateMillis } ?: return indexJourAujourdhui(p)
-        val idxDerniere = programme.indexOfFirst { it.nom == derniere.nomJour }
-        return if (idxDerniere >= 0) (idxDerniere + 1) % programme.size else historique.size % programme.size
+        val nomNorm = derniere.nomJour
+            .removeSuffix(SUFFIXE_EXPRESS)
+            .substringBefore(" · Express ")
+            .substringBefore(" · Dense ")
+        if (nomNorm == NOM_ROUTINE_MOBILITE || nomNorm.startsWith("Séance libre", ignoreCase = true)) {
+            return indexJourAujourdhui(p)
+        }
+        val idxDerniere = programme.indexOfFirst { it.nom == nomNorm }
+        return if (idxDerniere >= 0) (idxDerniere + 1) % programme.size else (historique.size % programme.size)
     }
 
     /** Jour suggéré aujourd'hui : lun..ven mappés sur les jours du programme, repos la fin de semaine si 5 j max. */

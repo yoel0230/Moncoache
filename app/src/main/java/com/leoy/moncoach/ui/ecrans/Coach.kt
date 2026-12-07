@@ -18,6 +18,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -140,7 +141,9 @@ fun EcranCoach(
     onBasculerCoachVocal: () -> Unit = {},
     duoBanner: (@Composable () -> Unit)? = null,
     prochainMembreRelais: String? = null,
-    onPasserRelaisSuivant: (() -> Unit)? = null
+    onPasserRelaisSuivant: (() -> Unit)? = null,
+    couronneTribu: Boolean = false,
+    estDernierParticipant: Boolean = true
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
@@ -309,7 +312,14 @@ fun EcranCoach(
     val enFinExercice = etat.indexExo < etat.plans.size &&
         etat.finExerciceIndex != null && etat.finExerciceIndex == etat.indexExo
     val enCoursExercice = etat.indexExo < etat.plans.size && !enFinExercice
-    val exoIdActuel = if (etat.indexExo < etat.plans.size) etat.plans[etat.indexExo].exerciceId else ""
+    val planActifOuNull = etat.plans.getOrNull(etat.indexExo)
+    val exoIdActuel = planActifOuNull?.exerciceId ?: ""
+    val dureeCibleActuelle = planActifOuNull?.dureeCibleSec
+
+    var restantDuree by remember(etat.indexExo, etat.indexSerie, exoIdActuel) { mutableStateOf(dureeCibleActuelle ?: 0) }
+    val supersetPoidsReps = remember(etat.debutMillis) { mutableMapOf<Int, Pair<Double, Int>>() }
+    val supersetTermines = remember(etat.debutMillis) { mutableSetOf<Int>() }
+    val autocollantsSession = remember(etat.debutMillis) { mutableSetOf<String>() }
 
     var chronoSec by remember(etat.indexExo, exoIdActuel) { mutableStateOf(0) }
     var chronoActif by remember(etat.indexExo, exoIdActuel) { mutableStateOf(true) }
@@ -426,10 +436,23 @@ fun EcranCoach(
                                 Text("%d:%02d".format(repos / 60, repos % 60), style = styleGrosChiffre(42))
                             }
                             Spacer(Modifier.height(12.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                BoutonSecondaire(texte = "-15 s", onClick = { etat.reposRestant = maxOf(0, repos - 15); etat.reposTotal = maxOf(15, etat.reposTotal - 15) })
-                                BoutonSecondaire(texte = "+15 s", onClick = { etat.reposRestant = repos + 15; etat.reposTotal += 15 })
-                                BoutonPrincipal(texte = "Passer", onClick = { etat.reposRestant = null; ReposForegroundService.arreter(context) }, hauteur = 52.dp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BoutonSecondaire(
+                                    texte = "-15 s",
+                                    onClick = { etat.reposRestant = maxOf(0, repos - 15); etat.reposTotal = maxOf(15, etat.reposTotal - 15) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BoutonSecondaire(
+                                    texte = "+15 s",
+                                    onClick = { etat.reposRestant = repos + 15; etat.reposTotal += 15 },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                BoutonPrincipal(
+                                    texte = "Passer",
+                                    onClick = { etat.reposRestant = null; ReposForegroundService.arreter(context) },
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 52.dp
+                                )
                             }
                             if (!prochainMembreRelais.isNullOrBlank() && onPasserRelaisSuivant != null) {
                                 Spacer(Modifier.height(10.dp))
@@ -496,24 +519,28 @@ fun EcranCoach(
                         profil = profil,
                         historique = historique,
                         onAlerterFinEtirement = { alerterFinRepos(context, toneGenerator) },
-                        onTerminee = onTerminee
+                        onTerminee = onTerminee,
+                        couronneTribu = couronneTribu,
+                        estDernierParticipant = estDernierParticipant
                     )
                 } else {
                     val plan = etat.planActuel()
                     val exo = Bibliotheque.parId(plan.exerciceId)
                     val estDuree = plan.dureeCibleSec != null
 
-                    var restantDuree by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(plan.dureeCibleSec ?: 0) }
                     var dureeEnCours by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(estDuree) }
                     var dureeAlertee by remember(etat.indexExo, etat.indexSerie, plan.exerciceId) { mutableStateOf(false) }
 
                     fun avancerApresExercice() {
-                        val dernierExo = etat.indexExo + 1 >= etat.plans.size
-                        if (dernierExo) {
+                        var suivantIdx = etat.indexExo + 1
+                        while (suivantIdx < etat.plans.size && suivantIdx in supersetTermines) {
+                            suivantIdx++
+                        }
+                        if (suivantIdx >= etat.plans.size) {
                             etat.indexExo = etat.plans.size
                             etat.reposRestant = null
                         } else {
-                            etat.indexExo += 1
+                            etat.indexExo = suivantIdx
                             etat.indexSerie = 0
                             val prochain = etat.planActuel()
                             etat.reps = prochain.repsCible
@@ -644,52 +671,58 @@ fun EcranCoach(
                                         Text(Durees.format(chronoSec), fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, color = palette.textePrincipal)
                                     }
                                 }
-                                // Outils Kinetic Studio intégrés en bas à gauche (0 dp de hauteur ajoutée !)
+                                // Outils Kinetic Studio + Consignes alignés sans chevauchement sur 360 dp
                                 Row(
-                                    Modifier.align(Alignment.BottomStart).padding(8.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(8.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    val labelTempo = if (estDuree) "Souffle" else "Tempo ${tempo.code()}"
-                                    Box(
-                                        Modifier.clip(CircleShape)
-                                            .background(if (outilActif == "tempo") AccentAplat else palette.surface.copy(alpha = 0.90f))
-                                            .border(1.dp, if (outilActif == "tempo") AccentAplat else palette.bordureFine, CircleShape)
-                                            .clickable { outilActif = if (outilActif == "tempo") null else "tempo" }
-                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    Row(
+                                        Modifier.weight(1f).horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Text(labelTempo, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "tempo") TexteSurAccent else palette.textePrincipal)
-                                    }
-                                    if (rampeEchauff.isNotEmpty() && etat.indexSerie == 0) {
+                                        val labelTempo = if (estDuree) "Souffle" else "Tempo ${tempo.code()}"
                                         Box(
                                             Modifier.clip(CircleShape)
-                                                .background(if (outilActif == "echauff") AccentAplat else palette.surface.copy(alpha = 0.90f))
-                                                .border(1.dp, if (outilActif == "echauff") AccentAplat else palette.bordureFine, CircleShape)
-                                                .clickable { outilActif = if (outilActif == "echauff") null else "echauff" }
+                                                .background(if (outilActif == "tempo") AccentAplat else palette.surface.copy(alpha = 0.90f))
+                                                .border(1.dp, if (outilActif == "tempo") AccentAplat else palette.bordureFine, CircleShape)
+                                                .clickable { outilActif = if (outilActif == "tempo") null else "tempo" }
                                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                                         ) {
-                                            Text("Échauff.", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "echauff") TexteSurAccent else palette.textePrincipal)
+                                            Text(labelTempo, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, color = if (outilActif == "tempo") TexteSurAccent else palette.textePrincipal)
+                                        }
+                                        if (rampeEchauff.isNotEmpty() && etat.indexSerie == 0) {
+                                            Box(
+                                                Modifier.clip(CircleShape)
+                                                    .background(if (outilActif == "echauff") AccentAplat else palette.surface.copy(alpha = 0.90f))
+                                                    .border(1.dp, if (outilActif == "echauff") AccentAplat else palette.bordureFine, CircleShape)
+                                                    .clickable { outilActif = if (outilActif == "echauff") null else "echauff" }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Échauff.", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, color = if (outilActif == "echauff") TexteSurAccent else palette.textePrincipal)
+                                            }
+                                        }
+                                        if (!estDuree && exo.besoin == Besoin.SALLE && etat.poids >= 20.0) {
+                                            Box(
+                                                Modifier.clip(CircleShape)
+                                                    .background(if (outilActif == "disques") AccentAplat else palette.surface.copy(alpha = 0.90f))
+                                                    .border(1.dp, if (outilActif == "disques") AccentAplat else palette.bordureFine, CircleShape)
+                                                    .clickable { outilActif = if (outilActif == "disques") null else "disques" }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
+                                                Text("Disques", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false, color = if (outilActif == "disques") TexteSurAccent else palette.textePrincipal)
+                                            }
                                         }
                                     }
-                                    if (!estDuree && exo.besoin == Besoin.SALLE && etat.poids >= 20.0) {
-                                        Box(
-                                            Modifier.clip(CircleShape)
-                                                .background(if (outilActif == "disques") AccentAplat else palette.surface.copy(alpha = 0.90f))
-                                                .border(1.dp, if (outilActif == "disques") AccentAplat else palette.bordureFine, CircleShape)
-                                                .clickable { outilActif = if (outilActif == "disques") null else "disques" }
-                                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                                        ) {
-                                            Text("Disques", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "disques") TexteSurAccent else palette.textePrincipal)
-                                        }
+                                    Box(
+                                        Modifier.clip(CircleShape).background(palette.surface2.copy(alpha = 0.94f))
+                                            .border(1.dp, palette.bordureFine, CircleShape)
+                                            .clickable { instructionsOuvertes = !instructionsOuvertes }
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                    ) {
+                                        Text("Consignes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, maxLines = 1, softWrap = false, color = palette.textePrincipal)
                                     }
-                                }
-                                Box(
-                                    Modifier.align(Alignment.BottomEnd).padding(8.dp)
-                                        .clip(CircleShape).background(palette.surface2.copy(alpha = 0.94f))
-                                        .border(1.dp, palette.bordureFine, CircleShape)
-                                        .clickable { instructionsOuvertes = !instructionsOuvertes }
-                                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                                ) {
-                                    Text("Consignes", fontWeight = FontWeight.SemiBold, fontSize = 12.sp, color = palette.textePrincipal)
                                 }
                             }
                         }
@@ -972,12 +1005,14 @@ fun EcranCoach(
                                     }
                                 }
                             } else {
+                                val pasPoids = if (profil.estJunior() || etat.poids < 25.0) 1.0 else 2.5
+                                val plafondJunior = if (profil.estJunior()) ((profil.poidsKg ?: 40.0) * 0.10).coerceIn(2.0, 10.0) else Double.MAX_VALUE
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     StepperCarte(
                                         etiquette = "Poids (kg)",
                                         valeur = fmtKg(etat.poids),
-                                        onMoins = { etat.poids = maxOf(0.0, etat.poids - 2.5) },
-                                        onPlus = { etat.poids += 2.5 },
+                                        onMoins = { etat.poids = maxOf(0.0, etat.poids - pasPoids) },
+                                        onPlus = { etat.poids = minOf(plafondJunior, etat.poids + pasPoids) },
                                         description = "le poids",
                                         modifier = Modifier.weight(1f)
                                     )
@@ -1057,37 +1092,56 @@ fun EcranCoach(
                             onClick = {
                             haptique.performHapticFeedback(HapticFeedbackType.LongPress)
                             val nouvelleSerie = if (estDuree) {
-                                SerieFaite(plan.exerciceId, plan.dureeCibleSec ?: 0, 0.0)
+                                val cible = plan.dureeCibleSec ?: 0
+                                val tenue = if (cible > 0 && restantDuree in 1 until cible) {
+                                    (cible - restantDuree).coerceAtLeast(1)
+                                } else cible
+                                SerieFaite(plan.exerciceId, tenue, 0.0)
                             } else {
                                 SerieFaite(plan.exerciceId, etat.reps, etat.poids)
                             }
                             etat.logs.add(nouvelleSerie)
 
-                            // Gestion Superset A1 <-> A2
+                            // Gestion Superset A1 <-> A2 avec mémoire poids/reps et autocollants
                             val sp = etat.supersetPaire
                             if (sp != null && (etat.indexExo == sp.first || etat.indexExo == sp.second)) {
                                 val (i1, i2) = sp
+                                supersetPoidsReps[etat.indexExo] = etat.poids to etat.reps
                                 fun faits(idx: Int) = etat.logs.count { it.exerciceId == etat.plans[idx].exerciceId }
                                 val f1 = faits(i1)
                                 val f2 = faits(i2)
+                                if (f1 >= etat.plans[i1].series) supersetTermines.add(i1)
+                                if (f2 >= etat.plans[i2].series) supersetTermines.add(i2)
                                 if (etat.indexExo == i1 && f2 < etat.plans[i2].series) {
                                     etat.indexExo = i2
                                     etat.indexSerie = f2
                                     val p2 = etat.plans[i2]
-                                    etat.reps = p2.repsCible
-                                    etat.poids = p2.chargeSuggereeKg ?: 0.0
+                                    val mem2 = supersetPoidsReps[i2]
+                                    etat.reps = mem2?.second ?: p2.repsCible
+                                    etat.poids = mem2?.first ?: (p2.chargeSuggereeKg ?: 0.0)
                                     etat.reposRestant = null
                                     return@BoutonPrincipal
                                 } else if (etat.indexExo == i2 && f1 < etat.plans[i1].series) {
                                     etat.indexExo = i1
                                     etat.indexSerie = f1
                                     val p1 = etat.plans[i1]
-                                    etat.reps = p1.repsCible
-                                    etat.poids = p1.chargeSuggereeKg ?: 0.0
+                                    val mem1 = supersetPoidsReps[i1]
+                                    etat.reps = mem1?.second ?: p1.repsCible
+                                    etat.poids = mem1?.first ?: (p1.chargeSuggereeKg ?: 0.0)
                                     etat.reposTotal = plan.reposSec
                                     etat.reposRestant = plan.reposSec
                                     return@BoutonPrincipal
                                 } else if (f1 >= etat.plans[i1].series && f2 >= etat.plans[i2].series) {
+                                    val partenaireIdx = if (etat.indexExo == i1) i2 else i1
+                                    val partenaireId = etat.plans[partenaireIdx].exerciceId
+                                    if (partenaireId !in autocollantsSession &&
+                                        CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = partenaireId)
+                                    ) {
+                                        val (nouvPart, _) = Autocollants.enregistrer(etat.autocollants, partenaireId, System.currentTimeMillis())
+                                        etat.autocollants = nouvPart
+                                        autocollantsSession.add(partenaireId)
+                                        onAutocollantsMaj(nouvPart)
+                                    }
                                     etat.supersetPaire = null
                                 }
                             }
@@ -1104,11 +1158,14 @@ fun EcranCoach(
                             if (coachVocalActif) {
                                 vocal?.parler("Exercice terminé, bravo !", urgent = false)
                             }
-                            if (CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = plan.exerciceId)) {
+                            if (plan.exerciceId !in autocollantsSession &&
+                                CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = plan.exerciceId)
+                            ) {
                                 val (nouvelle, gagne) = Autocollants.enregistrer(
                                     etat.autocollants, plan.exerciceId, System.currentTimeMillis()
                                 )
                                 etat.autocollants = nouvelle
+                                autocollantsSession.add(plan.exerciceId)
                                 onAutocollantsMaj(nouvelle)
                                 etat.suiteApresCelebration = { etat.finExerciceIndex = etat.indexExo }
                                 etat.celebration = gagne

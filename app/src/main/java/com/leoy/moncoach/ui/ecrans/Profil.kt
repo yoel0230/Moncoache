@@ -17,13 +17,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,9 +41,14 @@ import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.Gamification
+import com.leoy.moncoach.data.ModeTheme
 import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.SauvegardeJson
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.StyleMentor
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 private fun TuileIdentite(etiquette: String, valeur: String, modifier: Modifier = Modifier) {
@@ -72,9 +80,12 @@ fun EcranProfil(
     onStyleMentorChange: (StyleMentor) -> Unit = {},
     onCompagnonChange: (EspeceCompagnon, Boolean) -> Unit = { _, _ -> },
     onExporterJson: () -> String = { "" },
-    onImporterJson: (String) -> Result<Int> = { Result.success(0) }
+    onImporterJson: (String) -> Result<Int> = { Result.success(0) },
+    modeTheme: ModeTheme = ModeTheme.SYSTEME,
+    onModeThemeChange: (ModeTheme) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val versionNom = remember(context) {
         try {
             @Suppress("DEPRECATION")
@@ -87,18 +98,26 @@ fun EcranProfil(
     var montreCalculsMoteur by remember { mutableStateOf(false) }
     var montreSecuriteAge by remember { mutableStateOf(false) }
     var statutSauvegarde by remember { mutableStateOf<String?>(null) }
+    var importEnAttente by remember { mutableStateOf<Pair<String, SauvegardeJson.ApercuSauvegarde>?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    out.write(onExporterJson().toByteArray(Charsets.UTF_8))
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val json = onExporterJson()
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(json.toByteArray(Charsets.UTF_8))
+                        } ?: error("Impossible d'ouvrir le fichier")
+                    }
                 }
-                statutSauvegarde = "Sauvegarde JSON exportée avec succès !"
-            } catch (e: Exception) {
-                statutSauvegarde = "Échec de l'export : ${e.message ?: "erreur inconnue"}"
+                statutSauvegarde = if (res.isSuccess) {
+                    "Sauvegarde JSON exportée avec succès !"
+                } else {
+                    "Échec de l'export : ${res.exceptionOrNull()?.message ?: "erreur inconnue"}"
+                }
             }
         }
     }
@@ -107,20 +126,48 @@ fun EcranProfil(
         ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val contenu = context.contentResolver.openInputStream(uri)?.use {
-                    it.bufferedReader(Charsets.UTF_8).readText()
-                } ?: ""
-                onImporterJson(contenu)
-                    .onSuccess { nb ->
-                        val s = if (nb > 1) "s" else ""
-                        statutSauvegarde = "$nb profil$s et historique$s restauré$s !"
+            scope.launch {
+                val res = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val contenu = context.contentResolver.openInputStream(uri)?.use {
+                            it.bufferedReader(Charsets.UTF_8).readText()
+                        } ?: error("Fichier vide")
+                        val apercu = SauvegardeJson.apercu(contenu).getOrThrow()
+                        contenu to apercu
                     }
+                }
+                res.onSuccess { importEnAttente = it }
                     .onFailure { e -> statutSauvegarde = "Fichier invalide : ${e.message ?: "format incorrect"}" }
-            } catch (e: Exception) {
-                statutSauvegarde = "Échec de lecture : ${e.message ?: "erreur inconnue"}"
             }
         }
+    }
+
+    importEnAttente?.let { (contenuJson, apercu) ->
+        AlertDialog(
+            onDismissRequest = { importEnAttente = null },
+            title = { Text("Importer cette sauvegarde ?") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Version ${apercu.version} · ${apercu.nbProfils} profil${if (apercu.nbProfils > 1) "s" else ""}")
+                    Text("Profils : ${apercu.nomsProfils.joinToString(", ")}", color = TexteDoux, fontSize = 13.sp)
+                    Text("${apercu.nbSeances} séance${if (apercu.nbSeances > 1) "s" else ""} et ${apercu.nbBonusCoop} bonus Tribu.", color = TexteDoux, fontSize = 13.sp)
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    importEnAttente = null
+                    onImporterJson(contenuJson)
+                        .onSuccess { nb ->
+                            val s = if (nb > 1) "s" else ""
+                            statutSauvegarde = "$nb profil$s et historique$s restauré$s !"
+                        }
+                        .onFailure { e -> statutSauvegarde = "Import annulé : ${e.message ?: "format incorrect"}" }
+                }) { Text("Confirmer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { importEnAttente = null }) { Text("Annuler") }
+            }
+        )
     }
 
     LazyColumn(
@@ -367,6 +414,20 @@ fun EcranProfil(
 
         if (Autocollants.concerne(profil)) {
             sectionAlbum(profil, autocollants)
+        }
+
+        item {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Apparence", fontWeight = FontWeight.Bold, color = VertEnergie)
+                    BarreSegmentee(
+                        options = ModeTheme.values().map { it.label },
+                        selection = modeTheme.ordinal,
+                        onChoisir = { idx -> ModeTheme.values().getOrNull(idx)?.let(onModeThemeChange) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
 
         item {

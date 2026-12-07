@@ -50,6 +50,13 @@ object Durees {
                 }
             }
             "velo-intervalles" -> cyclesIntervalles(p) * CYCLE_SEC
+            "gainage-lateral" -> when (tranche) {
+                TrancheAge.JUNIOR -> 20
+                TrancheAge.ADO -> 25
+                TrancheAge.ADULTE -> when (p.niveau) {
+                    Niveau.DEBUTANT -> 30; Niveau.INTERMEDIAIRE -> 40; Niveau.AVANCE -> 45
+                }
+            }
             else -> 30
         }
     }

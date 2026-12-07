@@ -1,19 +1,26 @@
 package com.leoy.moncoach
 
 import com.leoy.moncoach.data.AffiniteCompagnon
+import com.leoy.moncoach.data.Autocollants
+import com.leoy.moncoach.data.Besoin
+import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.Entrepot
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.HumeurCompagnon
 import com.leoy.moncoach.data.Mentor
+import com.leoy.moncoach.data.ModeTheme
 import com.leoy.moncoach.data.Niveau
 import com.leoy.moncoach.data.Objectif
 import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.Programme
 import com.leoy.moncoach.data.RegistreProfils
 import com.leoy.moncoach.data.SauvegardeJson
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.SerieFaite
+import com.leoy.moncoach.data.Stats
 import com.leoy.moncoach.ui.CarteSouvenirBitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -245,5 +252,80 @@ class MonCoachV8Test {
         // Suppression du profil actif p1 bascule proprement CLE_ACTIF vers p2
         assertTrue(r.supprimerProfil(p1.id))
         assertEquals(p2.id, e.lire(RegistreProfils.CLE_ACTIF))
+    }
+
+    @Test
+    fun serieProtegeeJoursReposEtCompteurHebdo() {
+        val sem = 7L * 86_400_000L
+        val base = lundiBaseMillis(9, 0)
+        // 3 semaines passées consécutives validées (2 séances/sem), semaine en cours (mercredi) avec 1 seule séance -> série protégée = 3
+        val hist = listOf(
+            SeanceFaite(base - sem, "A", 1800, emptyList()),
+            SeanceFaite(base - sem + 2 * 86_400_000L, "B", 1800, emptyList()),
+            SeanceFaite(base - 2 * sem, "A", 1800, emptyList()),
+            SeanceFaite(base - 2 * sem + 3 * 86_400_000L, "B", 1800, emptyList()),
+            SeanceFaite(base - 3 * sem, "A", 1800, emptyList()),
+            SeanceFaite(base - 3 * sem + 2 * 86_400_000L, "B", 1800, emptyList()),
+            SeanceFaite(base, "A", 1800, emptyList())
+        )
+        val protEnCours = Stats.serieProtegee(hist, cibleSemaine = 2, maintenantMillis = base + 2 * 86_400_000L)
+        assertEquals(3, protEnCours.semainesConsecutives)
+        assertEquals(1, protEnCours.seancesCetteSemaine)
+        assertFalse(protEnCours.semaineValidee)
+
+        // Dès la 2e séance de la semaine en cours, elle passe à 4 semaines validées
+        val protValidee = Stats.serieProtegee(
+            hist + SeanceFaite(base + 2 * 86_400_000L, "B", 1800, emptyList()),
+            cibleSemaine = 2,
+            maintenantMillis = base + 2 * 86_400_000L
+        )
+        assertEquals(4, protValidee.semainesConsecutives)
+        assertTrue(protValidee.semaineValidee)
+
+        // Semaine précédente manquée -> repart à 0 tant que la semaine en cours n'est pas validée
+        val trou = listOf(SeanceFaite(base - 2 * sem, "A", 1800, emptyList()), SeanceFaite(base - 2 * sem + 86_400_000L, "B", 1800, emptyList()))
+        assertEquals(0, Stats.serieProtegee(trou, cibleSemaine = 2, maintenantMillis = base).semainesConsecutives)
+    }
+
+    @Test
+    fun apercuJsonThemeEtReglesBioLotsCD() {
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        assertEquals(ModeTheme.SYSTEME, r.modeTheme())
+        r.definirModeTheme(ModeTheme.CLAIR)
+        assertEquals(ModeTheme.CLAIR, r.modeTheme())
+        r.definirModeTheme(ModeTheme.SOMBRE)
+        assertEquals(ModeTheme.SOMBRE, r.modeTheme())
+
+        val pA = r.sauverProfil(profilAdulte(EspeceCompagnon.PYROX))
+        val pJ = r.sauverProfil(profilJunior(EspeceCompagnon.AQUALYS))
+        r.ajouterSeance(pA.id, SeanceFaite(lundiBaseMillis(9, 0), "Push", 1800, emptyList()))
+        r.enregistrerBonusCoopDuo(lundiBaseMillis(12, 0), points = 2)
+
+        val json = SauvegardeJson.exporter(r)
+        val ap = SauvegardeJson.apercu(json).getOrThrow()
+        assertEquals(8, ap.version)
+        assertEquals(2, ap.nbProfils)
+        assertEquals(1, ap.nbSeances)
+        assertEquals(2, ap.nbBonusCoop)
+        assertTrue(SauvegardeJson.apercu("{corrompu").isFailure)
+
+        assertEquals(20, Durees.dureeCibleSec(Bibliotheque.parId("gainage-lateral"), pJ))
+        val prog1 = Programme.generer(pA.copy(joursParSemaine = 1))
+        assertEquals(1, prog1.size)
+
+        val juniorSansBarre = profilJunior().copy(equipement = Equipement.CORPS, barreFixe = false)
+        assertTrue(Autocollants.album(juniorSansBarre).none { it.besoin == Besoin.BARRE_FIXE })
+
+        val longNom = "Séance Extrêmement Longue Avec Un Intitulé Interminable Pour Tester La Troncature Canvas"
+        val seanceLongue = SeanceFaite(
+            lundiBaseMillis(10, 0), longNom, 2400,
+            listOf(SerieFaite("dev-couche-barre", 8, 70.0))
+        )
+        val pLong = pA.copy(prenom = "Alexandrine-Maximilienne De La Haute-Montagne")
+        val bilan = Mentor.analyserFinSeance(seanceLongue, emptyList(), pLong)
+        val bmp = CarteSouvenirBitmap.generer(seanceLongue, pLong, bilan, emptyList(), context = null, couronneTribu = true)
+        assertEquals(900, bmp.width)
+        assertEquals(1120, bmp.height)
     }
 }

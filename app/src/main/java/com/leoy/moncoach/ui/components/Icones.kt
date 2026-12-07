@@ -236,21 +236,3 @@ val IconeSonCoupe: ImageVector = vecteur("SonCoupe") {
         moveTo(21.0f, 9.0f); lineTo(16.0f, 15.0f)
     }
 }
-
-/** Duo / deux profils. */
-val IconeDuo: ImageVector = vecteur("Duo") {
-    path(fill = SolidColor(Color.Black)) {
-        // Personne gauche
-        moveTo(9.0f, 6.0f); curveTo(7.3f, 6.0f, 6.0f, 7.3f, 6.0f, 9.0f)
-        curveTo(6.0f, 10.7f, 7.3f, 12.0f, 9.0f, 12.0f); curveTo(10.7f, 12.0f, 12.0f, 10.7f, 12.0f, 9.0f)
-        curveTo(12.0f, 7.3f, 10.7f, 6.0f, 9.0f, 6.0f); close()
-        moveTo(3.5f, 18.5f); curveTo(3.5f, 15.6f, 6.0f, 14.0f, 9.0f, 14.0f)
-        curveTo(12.0f, 14.0f, 14.5f, 15.6f, 14.5f, 18.5f); lineTo(14.5f, 20.0f); lineTo(3.5f, 20.0f); close()
-        // Personne droite
-        moveTo(16.5f, 7.0f); curveTo(15.1f, 7.0f, 14.0f, 8.1f, 14.0f, 9.5f)
-        curveTo(14.0f, 10.9f, 15.1f, 12.0f, 16.5f, 12.0f); curveTo(17.9f, 12.0f, 19.0f, 10.9f, 19.0f, 9.5f)
-        curveTo(19.0f, 8.1f, 17.9f, 7.0f, 16.5f, 7.0f); close()
-        moveTo(15.2f, 14.3f); curveTo(18.0f, 14.6f, 20.5f, 16.0f, 20.5f, 18.5f)
-        lineTo(20.5f, 20.0f); lineTo(16.0f, 20.0f); lineTo(16.0f, 18.0f); close()
-    }
-}

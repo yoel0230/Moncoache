@@ -36,6 +36,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -173,28 +177,45 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
                             )
                             AvatarProfil(apercu, taille = 58.dp)
                             Column {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    CouleursAvatar.forEachIndexed { idx, c ->
+                                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    (if (palette.sombre) CouleursAvatar else CouleursAvatarClair).forEachIndexed { idx, c ->
                                         Box(
-                                            Modifier.size(30.dp).clip(CircleShape).background(c)
-                                                .border(if (couleur == idx) 3.dp else 0.dp, Color.White, CircleShape)
+                                            Modifier.size(44.dp).clip(CircleShape)
                                                 .clickable { couleur = idx }
-                                        )
+                                                .semantics {
+                                                    role = Role.RadioButton
+                                                    contentDescription = "Couleur d'avatar ${idx + 1}"
+                                                },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Box(
+                                                Modifier.size(32.dp).clip(CircleShape).background(c)
+                                                    .border(
+                                                        if (couleur == idx) 3.dp else 0.dp,
+                                                        if (palette.sombre) Color.White else palette.textePrincipal,
+                                                        CircleShape
+                                                    )
+                                            )
+                                        }
                                     }
                                 }
-                                Spacer(Modifier.height(8.dp))
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     (0..5).forEach { idx ->
                                         val ic = iconeAvatar(idx)
                                         Box(
-                                            Modifier.size(38.dp).clip(CircleShape)
+                                            Modifier.size(44.dp).clip(CircleShape)
                                                 .background(if (icone == idx) palette.vertEnergie.copy(alpha = 0.25f) else palette.surface2)
                                                 .border(1.dp, if (icone == idx) palette.vertEnergie else palette.bordureFine, CircleShape)
-                                                .clickable { icone = idx },
+                                                .clickable { icone = idx }
+                                                .semantics {
+                                                    role = Role.RadioButton
+                                                    contentDescription = "Symbole ${idx + 1}"
+                                                },
                                             contentAlignment = Alignment.Center
                                         ) {
                                             if (ic != null) {
-                                                Icon(ic, contentDescription = "Symbole $idx", modifier = Modifier.size(20.dp))
+                                                Icon(ic, contentDescription = null, modifier = Modifier.size(20.dp))
                                             } else {
                                                 Text(prenom.firstOrNull()?.uppercase() ?: "A", fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
                                             }

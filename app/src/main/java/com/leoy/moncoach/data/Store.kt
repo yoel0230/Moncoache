@@ -43,6 +43,7 @@ class RegistreProfils(private val e: Entrepot) {
         // v6.0 : journal des pesées corporelles par profil et préférence Coach Vocal.
         fun clePesees(id: String) = "v3_poids_$id"
         const val CLE_VOCAL = "v6_vocal"
+        const val CLE_THEME = "v8_theme"
         // v7.0 : routines favorites, contrat de prévention 1-tap et bonus coopératifs Duo.
         fun cleRoutines(id: String) = "v7_routines_$id"
         fun clePrevention(id: String) = "v7_prev_$id"
@@ -318,6 +319,12 @@ class RegistreProfils(private val e: Entrepot) {
     fun coachVocalActif(): Boolean = e.lire(CLE_VOCAL)?.toBoolean() ?: false
     fun definirCoachVocal(actif: Boolean) { e.ecrire(CLE_VOCAL, actif.toString()) }
 
+    fun modeTheme(): ModeTheme = e.lire(CLE_THEME)?.let { nom ->
+        try { ModeTheme.valueOf(nom) } catch (_: Exception) { null }
+    } ?: ModeTheme.SYSTEME
+
+    fun definirModeTheme(mode: ModeTheme) { e.ecrire(CLE_THEME, mode.name) }
+
     // ---- v7.0 : Routines favorites, Contrat Prévention & Bonus Coopératif Duo ----
     fun routinesFavorites(id: String): List<RoutineFavorite> {
         val brut = e.lire(cleRoutines(id)) ?: return emptyList()
@@ -492,6 +499,8 @@ class Store(context: Context) {
     fun ajouterPesee(id: String, p: Pesee) = registre.ajouterPesee(id, p)
     fun coachVocalActif(): Boolean = registre.coachVocalActif()
     fun definirCoachVocal(actif: Boolean) = registre.definirCoachVocal(actif)
+    fun modeTheme(): ModeTheme = registre.modeTheme()
+    fun definirModeTheme(mode: ModeTheme) = registre.definirModeTheme(mode)
     fun chargerRoutinesFavorites(id: String): List<RoutineFavorite> = registre.routinesFavorites(id)
     fun ajouterRoutineFavorite(id: String, nom: String, exerciceIds: List<String>): RoutineFavorite =
         registre.ajouterRoutineFavorite(id, nom, exerciceIds)
@@ -557,6 +566,42 @@ object Stats {
     fun seancesCetteSemaine(hist: List<SeanceFaite>): Int {
         val lundi = Dates.debutSemaineLundiMillis()
         return hist.count { it.dateMillis >= lundi }
+    }
+
+    /**
+     * v8.1 — Série Protégée (jours de repos intelligents) :
+     * compte le nombre de semaines consécutives où la cible hebdomadaire a été atteinte,
+     * sans jamais retomber à 0 pendant les jours de repos autorisés de la semaine en cours.
+     */
+    data class SerieProtegee(
+        val semainesConsecutives: Int,
+        val seancesCetteSemaine: Int,
+        val cibleSemaine: Int,
+        val semaineValidee: Boolean
+    )
+
+    fun serieProtegee(
+        hist: List<SeanceFaite>,
+        cibleSemaine: Int,
+        maintenantMillis: Long = System.currentTimeMillis()
+    ): SerieProtegee {
+        val cible = cibleSemaine.coerceIn(1, 7)
+        val semCourante = Dates.cleSemaineLundi(maintenantMillis)
+        val comptesParSemaine = hist.groupingBy { Dates.cleSemaineLundi(it.dateMillis) }.eachCount()
+        val seancesSemaine = comptesParSemaine[semCourante] ?: 0
+        val validee = seancesSemaine >= cible
+        var consecutives = if (validee) 1 else 0
+        var curseur = semCourante - 7L
+        while ((comptesParSemaine[curseur] ?: 0) >= cible) {
+            consecutives++
+            curseur -= 7L
+        }
+        return SerieProtegee(
+            semainesConsecutives = consecutives,
+            seancesCetteSemaine = seancesSemaine,
+            cibleSemaine = cible,
+            semaineValidee = validee
+        )
     }
 
     private fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)

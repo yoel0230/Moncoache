@@ -307,6 +307,16 @@ fun PortraitCompagnon(
     }
 }
 
+fun couleurEspeceLisible(espece: EspeceCompagnon, sombre: Boolean): Color {
+    if (sombre) return Color(espece.couleurHex)
+    return when (espece) {
+        EspeceCompagnon.PYROX -> Color(0xFFC2410C)
+        EspeceCompagnon.VOLTIX -> Color(0xFF4D7C0F)
+        EspeceCompagnon.TERROK -> Color(0xFF047857)
+        EspeceCompagnon.AQUALYS -> Color(0xFF0369A1)
+    }
+}
+
 @Composable
 fun CarteCompagnonHolo(
     etat: EtatCompagnon,
@@ -314,7 +324,8 @@ fun CarteCompagnonHolo(
     animer: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val couleurEspece = Color(etat.espece.couleurHex)
+    val pHolo = PaletteSombre
+    val couleurEspece = couleurEspeceLisible(etat.espece, sombre = true)
     val density = LocalDensity.current.density
     var dragX by remember { mutableStateOf(0f) }
 
@@ -401,7 +412,7 @@ fun CarteCompagnonHolo(
                         Pastille("Chroma", couleur = Color(0xFFE879F9))
                     }
                 }
-                Pastille("Stade ${etat.stade.niveau} / 5", couleur = VertEnergie)
+                Pastille("Stade ${etat.stade.niveau} / 5", couleur = pHolo.vertEnergie)
             }
 
             // Portrait 3D Studio proportionné pour rester entièrement visible à l'écran
@@ -422,19 +433,19 @@ fun CarteCompagnonHolo(
                         etat.stade.nom,
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.ExtraBold,
-                        color = TextePrincipal
+                        color = pHolo.textePrincipal
                     )
                     Text(
                         "Lignée ${etat.espece.label} · ${etat.humeur.label}",
-                        color = TexteDoux,
+                        color = pHolo.texteDoux,
                         fontSize = 12.5.sp
                     )
                 }
                 Column(horizontalAlignment = Alignment.End) {
-                    Text("AURA", color = TexteTertiaire, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                    Text("AURA", color = pHolo.texteTertiaire, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                     Text(
                         "${etat.xpPoints} XP",
-                        color = VertEnergie,
+                        color = pHolo.vertEnergie,
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 16.sp,
                         style = StyleTabulaire
@@ -447,7 +458,7 @@ fun CarteCompagnonHolo(
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         "${fmtSemainesXp(etat.semainesXp)} sem. validées",
-                        color = TexteDoux,
+                        color = pHolo.texteDoux,
                         fontSize = 12.sp,
                         style = StyleTabulaire
                     )
@@ -465,7 +476,7 @@ fun CarteCompagnonHolo(
                         .fillMaxWidth()
                         .height(8.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Surface2)
+                        .background(pHolo.surface2)
                 ) {
                     Box(
                         Modifier
@@ -482,13 +493,13 @@ fun CarteCompagnonHolo(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Surface2)
+                    .background(pHolo.surface2)
                     .padding(10.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         "Spécialisation 30 j : ${etat.affinite.label}",
-                        color = VertEnergie,
+                        color = pHolo.vertEnergie,
                         fontWeight = FontWeight.Bold,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -496,7 +507,7 @@ fun CarteCompagnonHolo(
                     )
                     Text(
                         "${etat.stade.description} ${Compagnons.messageEncouragement(etat, profil)}",
-                        color = TexteDoux,
+                        color = pHolo.texteDoux,
                         fontSize = 12.sp,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
@@ -515,18 +526,19 @@ fun SelecteurEspeceCompagnon(
     onModeSobreChange: ((Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val palette = MonCoachPalette
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("Choisis ton Gardien Évolutif", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextePrincipal)
+        Text("Choisis ton Gardien Évolutif", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textePrincipal)
         Text(
             "Ton compagnon évolue à chaque palier de semaines d'entraînement, sans jamais reculer.",
-            color = TexteDoux,
+            color = palette.texteDoux,
             fontSize = 12.5.sp
         )
         EspeceCompagnon.values().toList().chunked(2).forEach { paire ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 paire.forEach { espece ->
                     val sel = espece == selection
-                    val col = Color(espece.couleurHex)
+                    val col = couleurEspeceLisible(espece, palette.sombre)
                     val img = remember(espece.assetApercu) {
                         CompagnonAssets.chargerImageBitmap(context, espece.assetApercu)
                     }
@@ -648,7 +660,7 @@ fun CarteCelebrationEvolution(
                 "${ancien.nom} → ${nouveau.nom}",
                 fontWeight = FontWeight.ExtraBold,
                 fontSize = 19.sp,
-                color = Color(espece.couleurHex),
+                color = couleurEspeceLisible(espece, MonCoachPalette.sombre),
                 textAlign = TextAlign.Center
             )
             Text(

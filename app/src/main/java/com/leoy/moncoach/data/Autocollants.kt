@@ -67,10 +67,10 @@ object Autocollants {
     /**
      * L'album des enfants/ados ne contient QUE les exercices au poids du corps
      * (dont toutes les variantes de pompes) et les exercices à la barre fixe
-     * (filtrés par sécurité junior si < 14 ans) — jamais d'haltères, machines ni vélo.
+     * disponibles pour le profil (filtrés par sécurité junior si < 14 ans).
      */
     fun album(p: Profil): List<Exercice> = Bibliotheque.exercices.filter { e ->
-        (e.besoin == Besoin.CORPS || e.besoin == Besoin.BARRE_FIXE) &&
+        (e.besoin == Besoin.CORPS || (e.besoin == Besoin.BARRE_FIXE && (p.barreFixe || p.equipement == Equipement.SALLE))) &&
             (!p.estJunior() || Bibliotheque.juniorSafe(e))
     }
 

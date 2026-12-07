@@ -1,5 +1,6 @@
 package com.leoy.moncoach.ui
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -11,9 +12,12 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
+import com.leoy.moncoach.data.ModeTheme
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -117,7 +121,7 @@ val PaletteClaire = PaletteMonCoach(
     surface2 = Color(0xFFE9EEF3),
     bordureFine = Color(0xFFD8E0E8),
     separateur = Color(0xFFC3CEDA),
-    vertEnergie = Color(0xFF5B8C0A),
+    vertEnergie = Color(0xFF4D7C0F),
     emeraude = Color(0xFF0E7A5F),
     orangeAccent = Color(0xFFC2510A),
     orangeVif = Color(0xFFC2510A),
@@ -145,10 +149,8 @@ val Surface2: Color get() = selonTheme(Color(0xFF1B232E), Color(0xFFE9EEF3))
 val BordureFine: Color get() = selonTheme(Color(0xFF1F2A36), Color(0xFFD8E0E8))
 /** Séparateur plus marqué. */
 val Separateur: Color get() = selonTheme(Color(0xFF2C3947), Color(0xFFC3CEDA))
-/** Alias historique (= bordure fine v4.1). */
-val BordureLumineuse: Color get() = BordureFine
 
-val VertEnergie: Color get() = selonTheme(Color(0xFFA3E635), Color(0xFF5B8C0A))
+val VertEnergie: Color get() = selonTheme(Color(0xFFA3E635), Color(0xFF4D7C0F))
 val Emeraude: Color get() = selonTheme(Color(0xFF34D399), Color(0xFF0E7A5F))
 val OrangeAccent: Color get() = selonTheme(Color(0xFFFB923C), Color(0xFFC2510A))
 val OrangeVif: Color get() = selonTheme(Color(0xFFF97316), Color(0xFFC2510A))
@@ -162,15 +164,6 @@ val AccentAplat: Color = Color(0xFFA3E635)
 val BleuInfo: Color get() = selonTheme(Color(0xFF38BDF8), Color(0xFF0369A1))
 val VioletAccent: Color get() = selonTheme(Color(0xFFA78BFA), Color(0xFF6D4FC2))
 val RoseAccent: Color get() = selonTheme(Color(0xFFFB7185), Color(0xFFC2274B))
-
-/**
- * v4.1 : les anciens « dégradés » sont devenus des APLATS (le style
- * imposé interdit les dégradés décoratifs). Ces alias plats gardent
- * les anciens appels compilables ; les écrans refaits n'y recourent plus.
- */
-val DegradeHeros: Brush get() = Brush.linearGradient(listOf(Surface2, Surface2))
-val DegradeBouton: Brush get() = Brush.linearGradient(listOf(AccentAplat, AccentAplat))
-val DegradeOrange: Brush get() = Brush.linearGradient(listOf(OrangeAccent, OrangeAccent))
 
 /** Couleur par groupe musculaire — réservée aux puces et aux graphiques. */
 fun couleurGroupe(g: Groupe): Color = when (g) {
@@ -282,10 +275,26 @@ private val SchemeSombre = darkColorScheme(
  * la palette imposée (accent unique) doit rester identique partout.
  */
 @Composable
-fun MonCoachTheme(content: @Composable () -> Unit) {
-    val sombre = isSystemInDarkTheme()
+fun MonCoachTheme(
+    modeTheme: ModeTheme = ModeTheme.SYSTEME,
+    content: @Composable () -> Unit
+) {
+    val sombre = when (modeTheme) {
+        ModeTheme.SYSTEME -> isSystemInDarkTheme()
+        ModeTheme.SOMBRE -> true
+        ModeTheme.CLAIR -> false
+    }
     themeSombreActuel = sombre
     val palette = if (sombre) PaletteSombre else PaletteClaire
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val ctrl = WindowCompat.getInsetsController(window, view)
+            ctrl.isAppearanceLightStatusBars = !sombre
+            ctrl.isAppearanceLightNavigationBars = !sombre
+        }
+    }
     CompositionLocalProvider(
         LocalPaletteMonCoach provides palette,
         LocalContentColor provides palette.textePrincipal

@@ -24,6 +24,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -111,7 +112,8 @@ fun EcranProgres(
     val scores = Stats.scoresParGroupe(historique)
     val maxScore = (scores.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val junior = profilActif.estJunior()
-    var sousOnglet by remember(junior) {
+    var dernierTokenSanctuaire by rememberSaveable { mutableStateOf(0) }
+    var sousOnglet by rememberSaveable(junior) {
         mutableStateOf(if (ouvrirSanctuaireToken > 0) (if (junior) 0 else 2) else 0)
     }
     val listState = rememberLazyListState()
@@ -122,7 +124,8 @@ fun EcranProgres(
     }
 
     LaunchedEffect(ouvrirSanctuaireToken, junior) {
-        if (ouvrirSanctuaireToken > 0) {
+        if (ouvrirSanctuaireToken > dernierTokenSanctuaire) {
+            dernierTokenSanctuaire = ouvrirSanctuaireToken
             sousOnglet = if (junior) 0 else 2
             listState.scrollToItem(0)
         }
@@ -194,16 +197,17 @@ fun EcranProgres(
                 }
             }
             item {
+                val cibleSem = if (profilActif.estJunior()) minOf(profilActif.joursParSemaine, 3) else profilActif.joursParSemaine
+                val serieProt = remember(historique, cibleSem) { Stats.serieProtegee(historique, cibleSem) }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
                     StatCarteV2("Volume total", fmtTonnageCompact(volumeTotal), OrangeAccent, Modifier.weight(1f))
-                    StatCarteV2("Streak", "${Stats.streakJours(historique)}\u00A0j", RoseAccent, Modifier.weight(1f))
+                    StatCarteV2("Série protégée", "${serieProt.semainesConsecutives}\u00A0sem.", RoseAccent, Modifier.weight(1f))
                 }
                 Spacer(Modifier.height(6.dp))
                 val n7j = historique.count { it.dateMillis >= System.currentTimeMillis() - 7 * 86_400_000L }
-                val nSem = Stats.seancesCetteSemaine(historique)
                 Text(
-                    "7 derniers jours : $n7j séance${if (n7j > 1) "s" else ""} · Semaine en cours : $nSem",
+                    "7 derniers jours : $n7j séance${if (n7j > 1) "s" else ""} · Cette semaine : ${serieProt.seancesCetteSemaine}/${serieProt.cibleSemaine} (repos intelligents protégés)",
                     color = TexteDoux,
                     fontSize = 12.5.sp
                 )
@@ -582,16 +586,15 @@ private fun CarteMembreTribu(membre: Profil, histMembre: List<SeanceFaite>, estA
 }
 
 @Composable
-fun StatCarte(titre: String, valeur: String, modifier: Modifier = Modifier) {
-    StatCarteV2(titre, valeur, VertEnergie, modifier)
-}
-
-fun couleurNiveauAutocollant(n: NiveauAutocollant?): Color = when (n) {
-    NiveauAutocollant.BRONZE -> Color(0xFFD08A4E)
-    NiveauAutocollant.ARGENT -> Color(0xFFC7D0D9)
-    NiveauAutocollant.OR -> Color(0xFFFFC93C)
-    NiveauAutocollant.LEGENDE -> RoseAccent
-    null -> TexteDoux
+fun couleurNiveauAutocollant(n: NiveauAutocollant?): Color {
+    val sombre = MonCoachPalette.sombre
+    return when (n) {
+        NiveauAutocollant.BRONZE -> if (sombre) Color(0xFFD08A4E) else Color(0xFF9A5518)
+        NiveauAutocollant.ARGENT -> if (sombre) Color(0xFFC7D0D9) else Color(0xFF4B5B6B)
+        NiveauAutocollant.OR -> if (sombre) Color(0xFFFFC93C) else Color(0xFF9A6700)
+        NiveauAutocollant.LEGENDE -> RoseAccent
+        null -> TexteDoux
+    }
 }
 
 fun LazyListScope.sectionAlbum(profil: Profil, collection: Map<String, Autocollant>) {
@@ -664,53 +667,6 @@ fun LazyListScope.sectionAlbum(profil: Profil, collection: Map<String, Autocolla
 }
 
 @Composable
-fun GrilleAlbum(profil: Profil, collection: Map<String, Autocollant>) {
-    val possibles = Autocollants.album(profil)
-    val gagnes = Autocollants.nbGagnes(collection, profil)
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(IconeTrophee, contentDescription = "Album", tint = OrangeAccent)
-            Text("Mon album d'autocollants", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
-        }
-        Text(
-            "$gagnes / ${possibles.size} autocollants — termine un exercice au complet dans le Coach pour gagner le sien !",
-            color = TexteDoux, fontSize = 13.sp
-        )
-        possibles.chunked(3).forEach { rangee ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                rangee.forEach { e ->
-                    val a = collection[e.id]
-                    val niveau = NiveauAutocollant.pour(a?.compteur ?: 0)
-                    CarteModerne(modifier = Modifier.weight(1f)) {
-                        Column(Modifier.padding(8.dp)) {
-                            Box(if (a == null) Modifier.alpha(0.30f) else Modifier) {
-                                GifExercice(e, modifier = Modifier.fillMaxWidth(), compact = true)
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(e.nom, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2)
-                            Spacer(Modifier.height(4.dp))
-                            if (a != null && niveau != null) {
-                                Text(
-                                    "${niveau.label} · ×${a.compteur}",
-                                    fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
-                                    color = couleurNiveauAutocollant(niveau)
-                                )
-                            } else {
-                                Text("À gagner", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TexteDoux)
-                            }
-                        }
-                    }
-                }
-                repeat(3 - rangee.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
-    }
-}
-
-@Composable
 fun GraphiquesForceEtVolume(
     historique: List<SeanceFaite>,
     profilActif: Profil,
@@ -735,8 +691,8 @@ fun GraphiquesForceEtVolume(
     val exosAvecCharge = histPeriode.flatMap { it.series }.filter { it.poidsKg > 0 }
         .map { it.exerciceId }.distinct()
     if (exosAvecCharge.isNotEmpty()) {
-        var choix by remember { mutableStateOf(exosAvecCharge.first()) }
-        if (choix !in exosAvecCharge) choix = exosAvecCharge.first()
+        var choixSaisi by remember { mutableStateOf(exosAvecCharge.first()) }
+        val choix = if (choixSaisi in exosAvecCharge) choixSaisi else exosAvecCharge.first()
         val points = histPeriode.sortedBy { it.dateMillis }.mapNotNull { seance ->
             val dedans = seance.series.filter { it.exerciceId == choix && it.poidsKg > 0 }
             if (dedans.isEmpty()) null
@@ -760,7 +716,7 @@ fun GraphiquesForceEtVolume(
                                 .border(1.dp, BordureFine, CircleShape)
                                 .clickable {
                                     val idx = exosAvecCharge.indexOf(choix)
-                                    choix = exosAvecCharge[(idx + 1) % exosAvecCharge.size]
+                                    choixSaisi = exosAvecCharge[(idx + 1) % exosAvecCharge.size]
                                 }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {

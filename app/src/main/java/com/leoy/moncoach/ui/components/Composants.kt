@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -101,7 +103,10 @@ fun BoutonPrincipal(
             .clip(RoundedCornerShape(17.dp))
             .background(AccentAplat)
             .clickable { onClick() }
-            .semantics { contentDescription = description ?: texte }
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                if (description != null) contentDescription = description
+            }
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
@@ -134,7 +139,7 @@ fun BoutonSecondaire(
             .background(Surface2)
             .border(1.dp, BordureFine, RoundedCornerShape(16.dp))
             .clickable { onClick() }
-            .semantics { contentDescription = texte }
+            .semantics(mergeDescendants = true) { role = Role.Button }
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -158,39 +163,6 @@ fun Pastille(
             .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Text(texte, color = couleur, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-    }
-}
-
-/**
- * Stepper − valeur + : zones tactiles de 48 dp, valeur en Space Grotesk
- * tabulaire. [tailleValeur] peut être réduite quand deux steppers se
- * partagent la largeur (Coach : poids + répétitions côte à côte).
- */
-@Composable
-fun Stepper(
-    valeur: String,
-    onMoins: () -> Unit,
-    onPlus: () -> Unit,
-    modifier: Modifier = Modifier,
-    description: String = "",
-    tailleValeur: Int = 40
-) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-        IconButton(
-            onClick = onMoins,
-            modifier = Modifier.size(48.dp).clip(CircleShape).background(Surface2)
-                .border(1.dp, BordureFine, CircleShape)
-        ) { Icon(IconeMoins, contentDescription = "Réduire $description", tint = TextePrincipal, modifier = Modifier.size(22.dp)) }
-        Text(
-            valeur, fontFamily = PoliceTitres, fontWeight = FontWeight.Bold,
-            fontSize = tailleValeur.sp, style = StyleTabulaire,
-            color = TextePrincipal, textAlign = TextAlign.Center
-        )
-        IconButton(
-            onClick = onPlus,
-            modifier = Modifier.size(48.dp).clip(CircleShape).background(Surface2)
-                .border(1.dp, BordureFine, CircleShape)
-        ) { Icon(Icons.Filled.Add, contentDescription = "Augmenter $description", tint = TextePrincipal, modifier = Modifier.size(22.dp)) }
     }
 }
 
@@ -338,17 +310,6 @@ fun AnneauProgression(
 @Composable
 fun PuceGroupe(groupe: Groupe, modifier: Modifier = Modifier) {
     Pastille(texte = groupe.label, couleur = couleurGroupe(groupe), modifier = modifier)
-}
-
-/** Ancien bouton « dégradé » : devenu un alias PLAT de [BoutonPrincipal] (v4.1, plus aucun dégradé). */
-@Composable
-fun BoutonDegrade(
-    texte: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icone: @Composable (() -> Unit)? = null
-) {
-    BoutonPrincipal(texte = texte, onClick = onClick, modifier = modifier)
 }
 
 /**

@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -45,6 +46,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -171,7 +175,7 @@ fun CarteCheckInBioMentor(
                                 selectionne = sel,
                                 onClick = { onChange(checkIn.copy(geneZone = if (sel) null else cle)) },
                                 couleurActive = p.orangeAccent,
-                                texteSurActif = Color(0xFF1A0E02)
+                                texteSurActif = if (p.sombre) Color(0xFF1A0E02) else Color.White
                             )
                         }
                     }
@@ -274,9 +278,14 @@ fun VisualiseurDisques(chargeKg: Double, modifier: Modifier = Modifier) {
                                 .background(couleur).padding(horizontal = 7.dp),
                             contentAlignment = Alignment.Center
                         ) {
+                            val couleurTexteDisque = when {
+                                d >= 10.0 && d < 20.0 -> TexteSurAccent
+                                p.sombre -> TexteSurAccent
+                                else -> Color.White
+                            }
                             Text(
                                 fmtDisqueKg(d),
-                                color = TexteSurAccent,
+                                color = couleurTexteDisque,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 11.5.sp,
                                 style = StyleTabulaire
@@ -326,7 +335,7 @@ fun CarteJumeauAnatomique(
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Jumeau anatomique", style = MaterialTheme.typography.titleSmall)
-                    Text("Récupération 72 h", color = p.texteTertiaire, fontSize = 11.5.sp)
+                    Text("Récupération 72 h · Touche un muscle", color = p.texteTertiaire, fontSize = 11.5.sp)
                 }
                 Row(
                     Modifier.clip(RoundedCornerShape(10.dp)).background(p.surface2)
@@ -353,8 +362,28 @@ fun CarteJumeauAnatomique(
             }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Silhouette anatomique organique Face / Dos en capsules proportionnées
-                Canvas(Modifier.size(width = 118.dp, height = 160.dp)) {
+                // Silhouette anatomique organique Face / Dos cliquable en capsules proportionnées
+                Canvas(
+                    Modifier
+                        .size(width = 118.dp, height = 160.dp)
+                        .semantics { contentDescription = "Silhouette anatomique interactive" }
+                        .pointerInput(vueDos) {
+                            detectTapGestures { offset ->
+                                val x = offset.x / size.width.toFloat().coerceAtLeast(1f)
+                                val y = offset.y / size.height.toFloat().coerceAtLeast(1f)
+                                val touche = when {
+                                    y >= 0.56f -> Groupe.JAMBES
+                                    y in 0.19f..0.33f && (x < 0.31f || x > 0.69f) -> Groupe.EPAULES
+                                    y in 0.31f..0.59f && (x < 0.27f || x > 0.73f) -> Groupe.BRAS
+                                    vueDos && y in 0.20f..0.55f -> Groupe.DOS
+                                    !vueDos && y in 0.20f..0.34f -> Groupe.PECTORAUX
+                                    !vueDos && y in 0.34f..0.56f -> Groupe.ABDOS
+                                    else -> null
+                                }
+                                if (touche != null) groupeSelectionne = touche
+                            }
+                        }
+                ) {
                     val w = size.width
                     val h = size.height
                     // Contour tête & cou

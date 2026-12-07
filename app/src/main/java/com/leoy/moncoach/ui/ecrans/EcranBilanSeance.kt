@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,11 +23,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -40,7 +45,10 @@ import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
 import com.leoy.moncoach.data.SeanceFaite
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Écran de fin de séance v7.0 :
@@ -55,9 +63,12 @@ internal fun EcranBilanSeance(
     profil: Profil,
     historique: List<SeanceFaite>,
     onAlerterFinEtirement: () -> Unit,
-    onTerminee: (SeanceFaite) -> Unit
+    onTerminee: (SeanceFaite) -> Unit,
+    couronneTribu: Boolean = false,
+    estDernierParticipant: Boolean = true
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val palette = MonCoachPalette
     val duree = remember(etat.finMillis, etat.debutMillis) {
         (((etat.finMillis ?: System.currentTimeMillis()) - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
@@ -88,6 +99,12 @@ internal fun EcranBilanSeance(
     }
     var montreCelebrationEvolution by remember(evolution) { mutableStateOf(evolution != null) }
 
+    val apercuCarte by produceState<Bitmap?>(initialValue = null, seancePreview, profil.id, historique.size, couronneTribu) {
+        value = withContext(Dispatchers.Default) {
+            CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique, context = context, couronneTribu = couronneTribu)
+        }
+    }
+
     if (montreCelebrationEvolution && evolution != null) {
         DialogueCelebrationEvolution(
             espece = profil.especeCompagnon,
@@ -102,14 +119,22 @@ internal fun EcranBilanSeance(
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique, context = context)
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            scope.launch {
+                val resultat = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val bmp = apercuCarte ?: CarteSouvenirBitmap.generer(
+                            seancePreview, profil, bilan, historique, context = context, couronneTribu = couronneTribu
+                        )
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                        }
+                    }
                 }
-                statutCarte = "Carte souvenir PNG enregistrée !"
-            } catch (e: Exception) {
-                statutCarte = "Erreur d'enregistrement : ${e.message ?: "inconnue"}"
+                statutCarte = if (resultat.isSuccess) {
+                    "Carte souvenir PNG enregistrée !"
+                } else {
+                    "Erreur d'enregistrement : ${resultat.exceptionOrNull()?.message ?: "inconnue"}"
+                }
             }
         }
     }
@@ -256,7 +281,7 @@ internal fun EcranBilanSeance(
                 }
             }
 
-            // v7.0 : Carte Souvenir Dark Gym (PNG local + Partage système hors Junior)
+            // v7.0 / v8.1 : Aperçu en direct + export Carte Souvenir Dark Gym (PNG local + Partage système hors Junior)
             Box(
                 Modifier.fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
@@ -265,6 +290,17 @@ internal fun EcranBilanSeance(
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("CARTE SOUVENIR DARK GYM (HORS-LIGNE)", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    apercuCarte?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Aperçu de ta carte souvenir",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(210.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                        )
+                    }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BoutonSecondaire(
                             texte = "Sauver PNG",
@@ -276,13 +312,19 @@ internal fun EcranBilanSeance(
                             BoutonSecondaire(
                                 texte = "Partager",
                                 onClick = {
-                                    val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique, context = context)
-                                    val ok = CarteSouvenirBitmap.partagerHorsLigne(
-                                        context,
-                                        bmp,
-                                        "moncoach-${System.currentTimeMillis() / 1000}.png"
-                                    )
-                                    if (!ok) statutCarte = "Utilise « Enregistrer PNG » sur cet appareil."
+                                    scope.launch {
+                                        val ok = withContext(Dispatchers.IO) {
+                                            val bmp = apercuCarte ?: CarteSouvenirBitmap.generer(
+                                                seancePreview, profil, bilan, historique, context = context, couronneTribu = couronneTribu
+                                            )
+                                            CarteSouvenirBitmap.partagerHorsLigne(
+                                                context,
+                                                bmp,
+                                                "moncoach-${System.currentTimeMillis() / 1000}.png"
+                                            )
+                                        }
+                                        if (!ok) statutCarte = "Utilise « Enregistrer PNG » sur cet appareil."
+                                    }
                                 },
                                 modifier = Modifier.weight(1f),
                                 hauteur = 44.dp
@@ -318,7 +360,7 @@ internal fun EcranBilanSeance(
     }
     Spacer(Modifier.height(14.dp))
     BoutonPrincipal(
-        texte = "Enregistrer et retour à l'accueil",
+        texte = if (estDernierParticipant) "Enregistrer et retour à l'accueil" else "Valider et passer au suivant",
         onClick = { onTerminee(seancePreview) },
         modifier = Modifier.fillMaxWidth()
     )

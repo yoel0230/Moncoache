@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,21 +39,27 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.MigrationProfil
 import com.leoy.moncoach.data.Programme
 import com.leoy.moncoach.data.Store
+import com.leoy.moncoach.data.Tribu
 import com.leoy.moncoach.ui.AccentAplat
 import com.leoy.moncoach.ui.AvatarProfil
 import com.leoy.moncoach.ui.EcranAccueil
@@ -87,25 +94,35 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val store = Store(this)
         setContent {
-            MonCoachTheme {
-                val vm: MonCoachViewModel = viewModel(factory = MonCoachViewModelFactory(store))
-                val ui by vm.ui.collectAsState()
+            val vm: MonCoachViewModel = viewModel(factory = MonCoachViewModelFactory(store))
+            val ui by vm.ui.collectAsState()
+            MonCoachTheme(modeTheme = ui.modeTheme) {
                 val palette = MonCoachPalette
                 val actif = ui.actif
                 val edition = ui.enEdition
                 val groupe = ui.seanceGroupe
+                val haptiqueGroupe = LocalHapticFeedback.current
+                val membresPrets = remember(groupe) { mutableStateMapOf<String, Boolean>() }
 
-                // v7.1 : En mode Duo ou Trio, les minuteurs de repos des membres en arrière-plan
-                // continuent de s'écouler réellement pendant que l'autre membre fait sa série !
+                // v7.1 / v8.1 : Minuteurs de repos en arrière-plan + alerte haptique & badge « Prêt ! » en Duo/Trio
                 LaunchedEffect(groupe) {
                     if (groupe != null) {
                         while (true) {
                             delay(1000)
                             groupe.etats.forEachIndexed { idx, et ->
+                                val membreId = groupe.participants[idx].id
                                 if (idx != groupe.indexActif) {
                                     et.reposRestant?.let { r ->
-                                        et.reposRestant = if (r <= 1) null else r - 1
+                                        if (r <= 1) {
+                                            et.reposRestant = null
+                                            membresPrets[membreId] = true
+                                            haptiqueGroupe.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        } else {
+                                            et.reposRestant = r - 1
+                                        }
                                     }
+                                } else if (et.reposRestant != null) {
+                                    membresPrets[membreId] = false
                                 }
                             }
                         }
@@ -246,7 +263,14 @@ class MainActivity : ComponentActivity() {
                                                 onOuvrirSeanceLibre = { vm.ouvrirSeanceLibre(true) },
                                                 onDemarrerGroupe = { partenaires ->
                                                     val idxA = Programme.indexJourAujourdhui(p) ?: Programme.indexJourSuggere(p, ui.historique) ?: 0
-                                                    val jourA = programme.getOrNull(idxA) ?: programme.first()
+                                                    val jourBaseA = programme.getOrNull(idxA) ?: programme.first()
+                                                    var jourA = if (!ui.checkInJour.isNeutre()) {
+                                                        Mentor.adapterSeance(jourBaseA, ui.checkInJour, p, equipEffectif).first
+                                                    } else jourBaseA
+                                                    val prevExo = ui.intentionPreventionId?.let { Bibliotheque.parIdOuNull(it) }
+                                                    if (prevExo != null && jourA.exercices.none { it.exerciceId == prevExo.id }) {
+                                                        jourA = jourA.copy(exercices = jourA.exercices + Programme.planPour(prevExo, p))
+                                                    }
                                                     val membresEtJours = listOf(p to jourA) + partenaires.map { part ->
                                                         val histPart = vm.historiquePour(part.id)
                                                         val equipPart = part.equipementPour(ui.modeJour)
@@ -273,6 +297,13 @@ class MainActivity : ComponentActivity() {
                                                     val profilCourant = groupe.profilCourant
                                                     val etatCourant = groupe.etatCourant
                                                     val suivantPair = groupe.prochainParticipant()
+                                                    val couronneTribuActuelle = remember(ui.familleHistoriques, ui.bonusCoopSemaine) {
+                                                        ui.familleHistoriques.size >= 2 && (
+                                                            ui.bonusCoopSemaine > 0 ||
+                                                                Tribu.queteSemaine(ui.familleHistoriques, bonusCoopSemaine = ui.bonusCoopSemaine).fraction >= 1f
+                                                            )
+                                                    }
+                                                    val estDernierGroupe = groupe.participants.count { !groupe.estTermine(it.id) } <= 1
                                                     androidx.compose.runtime.key(profilCourant.id) {
                                                     EcranCoach(
                                                         etat = etatCourant,
@@ -285,7 +316,12 @@ class MainActivity : ComponentActivity() {
                                                         coachVocalActif = ui.coachVocal,
                                                         onBasculerCoachVocal = { vm.basculerCoachVocal() },
                                                         prochainMembreRelais = suivantPair?.second?.nomAffiche(),
-                                                        onPasserRelaisSuivant = if (suivantPair != null) ({ groupe.basculerSuivant() }) else null,
+                                                        onPasserRelaisSuivant = if (suivantPair != null) ({
+                                                            membresPrets[suivantPair.second.id] = false
+                                                            groupe.basculerSuivant()
+                                                        }) else null,
+                                                        couronneTribu = couronneTribuActuelle,
+                                                        estDernierParticipant = estDernierGroupe,
                                                         duoBanner = {
                                                             Column(
                                                                 Modifier.fillMaxWidth()
@@ -316,15 +352,24 @@ class MainActivity : ComponentActivity() {
                                                                     if (suivantPair != null) {
                                                                         val (idxSuiv, profSuiv) = suivantPair
                                                                         val repSuiv = groupe.etats[idxSuiv].reposRestant
+                                                                        val pretSuiv = membresPrets[profSuiv.id] == true && repSuiv == null
                                                                         Box(
-                                                                            Modifier.clip(RoundedCornerShape(999.dp))
+                                                                            Modifier.defaultMinSize(minHeight = 48.dp)
+                                                                                .clip(RoundedCornerShape(999.dp))
                                                                                 .background(AccentAplat)
-                                                                                .clickable { groupe.basculerSuivant() }
-                                                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                                                .clickable {
+                                                                                    membresPrets[profSuiv.id] = false
+                                                                                    groupe.basculerSuivant()
+                                                                                }
+                                                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                                            contentAlignment = Alignment.Center
                                                                         ) {
                                                                             Text(
-                                                                                if (!groupe.estTrio && repSuiv != null) "⇄ ${profSuiv.nomAffiche()} (${repSuiv}s)"
-                                                                                else "⇄ ${profSuiv.nomAffiche()}",
+                                                                                when {
+                                                                                    pretSuiv -> "⇄ ${profSuiv.nomAffiche()} · Prêt !"
+                                                                                    !groupe.estTrio && repSuiv != null -> "⇄ ${profSuiv.nomAffiche()} (${repSuiv}s)"
+                                                                                    else -> "⇄ ${profSuiv.nomAffiche()}"
+                                                                                },
                                                                                 color = TexteSurAccent,
                                                                                 fontWeight = FontWeight.Bold,
                                                                                 fontSize = 12.sp,
@@ -335,7 +380,7 @@ class MainActivity : ComponentActivity() {
                                                                     }
                                                                 }
 
-                                                                // Barre des 3 membres en mode Trio : changement direct en 1 tap + repos en temps réel
+                                                                // Barre des 3 membres en mode Trio : changement direct en 1 tap + alerte Prêt !
                                                                 if (groupe.estTrio) {
                                                                     Row(
                                                                         Modifier.fillMaxWidth(),
@@ -345,35 +390,43 @@ class MainActivity : ComponentActivity() {
                                                                             val estActifM = idx == groupe.indexActif
                                                                             val estFiniM = groupe.estTermine(membre.id)
                                                                             val repM = groupe.etats[idx].reposRestant
+                                                                            val alertePret = !estFiniM && !estActifM && membresPrets[membre.id] == true && repM == null
                                                                             val sousStatut = when {
                                                                                 estFiniM -> "✓"
                                                                                 estActifM -> "Actif"
+                                                                                alertePret -> "Prêt !"
                                                                                 repM != null -> "${repM}s"
                                                                                 else -> "Prêt"
                                                                             }
                                                                             Box(
                                                                                 Modifier.weight(1f)
+                                                                                    .defaultMinSize(minHeight = 48.dp)
                                                                                     .clip(RoundedCornerShape(10.dp))
                                                                                     .background(
-                                                                                        if (estActifM) palette.vertEnergie.copy(alpha = 0.16f)
-                                                                                        else palette.surface2
+                                                                                        when {
+                                                                                            alertePret -> AccentAplat
+                                                                                            estActifM -> palette.vertEnergie.copy(alpha = 0.16f)
+                                                                                            else -> palette.surface2
+                                                                                        }
                                                                                     )
                                                                                     .border(
                                                                                         1.dp,
-                                                                                        if (estActifM) AccentAplat else palette.bordureFine,
+                                                                                        if (estActifM || alertePret) AccentAplat else palette.bordureFine,
                                                                                         RoundedCornerShape(10.dp)
                                                                                     )
                                                                                     .clickable(enabled = !estFiniM && !estActifM) {
+                                                                                        membresPrets[membre.id] = false
                                                                                         groupe.choisirParticipant(idx)
                                                                                     }
-                                                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                                                    .padding(horizontal = 8.dp, vertical = 10.dp),
                                                                                 contentAlignment = Alignment.Center
                                                                             ) {
                                                                                 Text(
                                                                                     "${membre.nomAffiche()} · $sousStatut",
                                                                                     fontSize = 11.5.sp,
-                                                                                    fontWeight = if (estActifM) FontWeight.Bold else FontWeight.Medium,
+                                                                                    fontWeight = if (estActifM || alertePret) FontWeight.Bold else FontWeight.Medium,
                                                                                     color = when {
+                                                                                        alertePret -> TexteSurAccent
                                                                                         estFiniM -> palette.texteTertiaire
                                                                                         estActifM -> palette.vertEnergie
                                                                                         repM != null -> palette.orangeAccent
@@ -395,6 +448,12 @@ class MainActivity : ComponentActivity() {
                                                     if (s == null) {
                                                         EcranChoisirSeance(programme, p) { vm.demarrerSeance(it) }
                                                     } else {
+                                                        val couronneSolo = remember(ui.familleHistoriques, ui.bonusCoopSemaine) {
+                                                            ui.familleHistoriques.size >= 2 && (
+                                                                ui.bonusCoopSemaine > 0 ||
+                                                                    Tribu.queteSemaine(ui.familleHistoriques, bonusCoopSemaine = ui.bonusCoopSemaine).fraction >= 1f
+                                                                )
+                                                        }
                                                         EcranCoach(
                                                             etat = s,
                                                             equipement = equipEffectif,
@@ -406,7 +465,9 @@ class MainActivity : ComponentActivity() {
                                                             onInstantane = { vm.sauverInstantane(it) },
                                                             onAutocollantsMaj = { vm.majAutocollants(it) },
                                                             coachVocalActif = ui.coachVocal,
-                                                            onBasculerCoachVocal = { vm.basculerCoachVocal() }
+                                                            onBasculerCoachVocal = { vm.basculerCoachVocal() },
+                                                            couronneTribu = couronneSolo,
+                                                            estDernierParticipant = true
                                                         )
                                                     }
                                                 }
@@ -446,7 +507,9 @@ class MainActivity : ComponentActivity() {
                                                 onStyleMentorChange = { vm.majStyleMentor(it) },
                                                 onCompagnonChange = { esp, sobre -> vm.majCompagnon(esp, sobre) },
                                                 onExporterJson = { vm.exporterJson() },
-                                                onImporterJson = { vm.importerJson(it) }
+                                                onImporterJson = { vm.importerJson(it) },
+                                                modeTheme = ui.modeTheme,
+                                                onModeThemeChange = { vm.definirModeTheme(it) }
                                             )
                                         }
                                     }

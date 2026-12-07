@@ -1,5 +1,6 @@
 package com.leoy.moncoach.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,12 +19,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +40,7 @@ import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.TrancheAge
 
-/** Palette d'avatars : 6 couleurs au choix à la création du profil. */
+/** Palette d'avatars sombre (néon sur disque sombre) et clair (teintes foncées WCAG >= 4,5:1). */
 val CouleursAvatar: List<Color> = listOf(
     Color(0xFF69F0AE), // vert énergie
     Color(0xFFFFAB40), // orange
@@ -52,7 +50,19 @@ val CouleursAvatar: List<Color> = listOf(
     Color(0xFFFFD54F)  // jaune
 )
 
-fun couleurAvatar(index: Int): Color = CouleursAvatar.getOrElse(index) { CouleursAvatar[0] }
+val CouleursAvatarClair: List<Color> = listOf(
+    Color(0xFF0E7A5F), // vert forêt
+    Color(0xFFC2510A), // orange brûlé
+    Color(0xFFC2274B), // framboise
+    Color(0xFF0369A1), // bleu océan
+    Color(0xFF6D4FC2), // violet profond
+    Color(0xFF9A6700)  // or foncé
+)
+
+fun couleurAvatar(index: Int, sombre: Boolean = true): Color {
+    val liste = if (sombre) CouleursAvatar else CouleursAvatarClair
+    return liste.getOrElse(index) { liste[0] }
+}
 
 /** Icônes d'avatar au choix ; null = initiale du prénom (index 0). */
 fun iconeAvatar(index: Int): ImageVector? = when (index) {
@@ -67,13 +77,12 @@ fun iconeAvatar(index: Int): ImageVector? = when (index) {
 /** Avatar rond coloré : icône choisie, sinon initiale du prénom. */
 @Composable
 fun AvatarProfil(profil: Profil, taille: Dp = 54.dp, modifier: Modifier = Modifier) {
-    val couleur = couleurAvatar(profil.couleurIndex)
+    val palette = MonCoachPalette
+    val couleur = couleurAvatar(profil.couleurIndex, palette.sombre)
     val icone = iconeAvatar(profil.iconeIndex)
-    // v4.2.1 (captures vs prototype Accueil) : l'avatar du prototype est un
-    // disque SOMBRE cerclé de la couleur du profil, initiale/icône dans la
-    // couleur — pas un aplat pastel plein. Le fond suit le thème (Surface2).
+    // Disque cerclé de la couleur du profil, contraste adapté au thème actif.
     Box(
-        modifier.size(taille).clip(CircleShape).background(Surface2)
+        modifier.size(taille).clip(CircleShape).background(palette.surface2)
             .border(2.dp, couleur, CircleShape),
         contentAlignment = Alignment.Center
     ) {
@@ -105,6 +114,7 @@ fun EcranSelectionProfils(
     onSupprimer: (Profil) -> Unit,
     onRetour: (() -> Unit)? = null
 ) {
+    BackHandler(enabled = onRetour != null) { onRetour?.invoke() }
     var gestion by remember { mutableStateOf(false) }
     var aConfirmerSuppression by remember { mutableStateOf<String?>(null) }
 

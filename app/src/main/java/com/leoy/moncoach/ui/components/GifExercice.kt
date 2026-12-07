@@ -10,6 +10,7 @@ import android.graphics.Paint
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.os.SystemClock
+import android.util.LruCache
 import android.view.View
 import android.widget.ImageView
 import androidx.compose.foundation.background
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,7 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Exercice
-import java.io.InputStream
+import java.io.ByteArrayInputStream
+import java.nio.ByteBuffer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Lecteur GIF 100 % natif, sans librairie externe :
@@ -64,26 +70,35 @@ private sealed interface GifCharge {
     data object Absent : GifCharge
 }
 
+private object CacheGifBytes {
+    private val memoire = object : LruCache<String, ByteArray>(12 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ByteArray): Int = value.size.coerceAtLeast(1)
+    }
+
+    fun obtenirOuLire(context: Context, asset: String): ByteArray? {
+        memoire.get(asset)?.let { return it }
+        return try {
+            context.assets.open(asset).use { it.readBytes() }.also { bytes ->
+                if (bytes.size <= 4 * 1024 * 1024) memoire.put(asset, bytes)
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
 private fun chargerGif(context: Context, asset: String): GifCharge {
+    val bytes = CacheGifBytes.obtenirOuLire(context, asset) ?: return GifCharge.Absent
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val d = try {
-                val source = ImageDecoder.createSource(context.assets, asset)
-                ImageDecoder.decodeDrawable(source)
-            } catch (_: Exception) {
-                context.assets.open(asset).use { flux ->
-                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(flux.readBytes()))
-                }
-            }
+            val d = ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes)))
             if (d is AnimatedImageDrawable) {
                 d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                 GifCharge.Anime(d)
             } else GifCharge.Absent
         } else {
-            context.assets.open(asset).use { flux ->
-                val m = Movie.decodeStream(flux)
-                if (m != null) GifCharge.Film(m) else GifCharge.Absent
-            }
+            val m = Movie.decodeStream(ByteArrayInputStream(bytes))
+            if (m != null) GifCharge.Film(m) else GifCharge.Absent
         }
     } catch (_: Exception) {
         GifCharge.Absent
@@ -160,11 +175,17 @@ fun GifExercice(
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
-    val gif = remember(exercice.id) { chargerGif(context, exercice.gifAsset) }
+    val gif by produceState<GifCharge?>(initialValue = if (exercice.gifReel) null else GifCharge.Absent, exercice.id, exercice.gifReel) {
+        value = if (!exercice.gifReel) {
+            GifCharge.Absent
+        } else {
+            withContext(Dispatchers.IO) { chargerGif(context, exercice.gifAsset) }
+        }
+    }
     val filtreSombre = remember { creerFiltreDarkGym() }
     val utiliserDarkGym = palette.sombre && exercice.id !in Bibliotheque.animationsPhotoFreedb
     val fondBoite = when {
-        !exercice.gifReel || gif is GifCharge.Absent -> palette.surface2
+        !exercice.gifReel || gif == null || gif is GifCharge.Absent -> palette.surface2
         utiliserDarkGym -> Color(0xFF161E27)
         exercice.id in Bibliotheque.animationsPhotoFreedb -> palette.surface2
         else -> Color.White
@@ -187,7 +208,7 @@ fun GifExercice(
                             scaleType = ImageView.ScaleType.FIT_CENTER
                             tag = exercice.gifAsset
                             colorFilter = if (utiliserDarkGym) filtreSombre else null
-                            setImageDrawable(gif.drawable)
+                            setImageDrawable((gif as GifCharge.Anime).drawable)
                             // Redémarre l'animation à chaque (ré)attache de la vue,
                             // l'arrête proprement quand elle sort de l'écran.
                             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -200,18 +221,19 @@ fun GifExercice(
                                     ((v as ImageView).drawable as? AnimatedImageDrawable)?.stop()
                                 }
                             })
-                            gif.drawable.start()
+                            (gif as GifCharge.Anime).drawable.start()
                         }
                     },
                     update = { vue ->
+                        val anime = (gif as GifCharge.Anime).drawable
                         // Vue réutilisée pour un autre exercice : on recharge et on redémarre.
                         if (vue.tag != exercice.gifAsset) {
                             (vue.drawable as? AnimatedImageDrawable)?.stop()
-                            vue.setImageDrawable(gif.drawable)
+                            vue.setImageDrawable(anime)
                             vue.tag = exercice.gifAsset
                         }
                         vue.colorFilter = if (utiliserDarkGym) filtreSombre else null
-                        if (!gif.drawable.isRunning) gif.drawable.start()
+                        if (!anime.isRunning) anime.start()
                     },
                     onRelease = { vue ->
                         (vue.drawable as? AnimatedImageDrawable)?.stop()
@@ -224,14 +246,15 @@ fun GifExercice(
 
                 is GifCharge.Film -> AndroidView(
                     factory = {
-                        VueGifMovie(it, gif.movie).apply {
+                        VueGifMovie(it, (gif as GifCharge.Film).movie).apply {
                             tag = exercice.gifAsset
                             appliquerSombre = utiliserDarkGym
                         }
                     },
                     update = { vue ->
+                        val film = (gif as GifCharge.Film).movie
                         if (vue.tag != exercice.gifAsset) {
-                            vue.changerFilm(gif.movie)
+                            vue.changerFilm(film)
                             vue.tag = exercice.gifAsset
                         }
                         vue.appliquerSombre = utiliserDarkGym
@@ -245,6 +268,8 @@ fun GifExercice(
                     modifier = Modifier.fillMaxSize(),
                     compact = true
                 )
+
+                null -> Unit
             }
         }
     }
