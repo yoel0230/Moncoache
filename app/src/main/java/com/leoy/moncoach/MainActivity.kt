@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -43,8 +45,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.leoy.moncoach.data.MigrationProfil
 import com.leoy.moncoach.data.Programme
@@ -89,7 +93,24 @@ class MainActivity : ComponentActivity() {
                 val palette = MonCoachPalette
                 val actif = ui.actif
                 val edition = ui.enEdition
-                val duo = ui.seanceDuo
+                val groupe = ui.seanceGroupe
+
+                // v7.1 : En mode Duo ou Trio, les minuteurs de repos des membres en arrière-plan
+                // continuent de s'écouler réellement pendant que l'autre membre fait sa série !
+                LaunchedEffect(groupe) {
+                    if (groupe != null) {
+                        while (true) {
+                            delay(1000)
+                            groupe.etats.forEachIndexed { idx, et ->
+                                if (idx != groupe.indexActif) {
+                                    et.reposRestant?.let { r ->
+                                        et.reposRestant = if (r <= 1) null else r - 1
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
 
                 when {
                     ui.enCreation || ui.profils.isEmpty() -> EcranOnboarding(
@@ -140,7 +161,7 @@ class MainActivity : ComponentActivity() {
                             Programme.generer(p, equipEffectif, ui.historique)
                         }
                         val jourEnCours = ui.enCours?.let { Programme.jourParNom(programme, it.nomJour, p) }
-                        val enSeancePleine = ui.seance != null || duo != null
+                        val enSeancePleine = ui.seance != null || groupe != null
 
                         Scaffold(
                             containerColor = palette.fond,
@@ -205,66 +226,142 @@ class MainActivity : ComponentActivity() {
                                                 checkIn = ui.checkInJour,
                                                 onCheckInChange = { vm.majCheckIn(it) },
                                                 onOuvrirSeanceLibre = { vm.ouvrirSeanceLibre(true) },
-                                                onDemarrerDuo = { partenaire ->
+                                                onDemarrerGroupe = { partenaires ->
                                                     val idxA = Programme.indexJourAujourdhui(p) ?: Programme.indexJourSuggere(p, ui.historique) ?: 0
                                                     val jourA = programme.getOrNull(idxA) ?: programme.first()
-                                                    val histB = vm.historiquePour(partenaire.id)
-                                                    val equipB = partenaire.equipementPour(ui.modeJour)
-                                                    val progB = Programme.generer(partenaire, equipB, histB)
-                                                    val idxB = Programme.indexJourAujourdhui(partenaire) ?: Programme.indexJourSuggere(partenaire, histB) ?: 0
-                                                    val jourB = progB.getOrNull(idxB) ?: progB.first()
-                                                    vm.demarrerSeanceDuo(partenaire, jourA, jourB)
+                                                    val membresEtJours = listOf(p to jourA) + partenaires.map { part ->
+                                                        val histPart = vm.historiquePour(part.id)
+                                                        val equipPart = part.equipementPour(ui.modeJour)
+                                                        val progPart = Programme.generer(part, equipPart, histPart)
+                                                        val idxPart = Programme.indexJourAujourdhui(part)
+                                                            ?: Programme.indexJourSuggere(part, histPart)
+                                                            ?: 0
+                                                        val jourPart = progPart.getOrNull(idxPart) ?: progPart.first()
+                                                        part to jourPart
+                                                    }
+                                                    vm.demarrerSeanceGroupe(membresEtJours)
                                                 },
                                                 routinesFavorites = ui.routinesFavorites,
                                                 intentionPreventionId = ui.intentionPreventionId,
-                                                duoFinisher = ui.duoFinisher,
-                                                onValiderFinisherDuo = { vm.validerFinisherDuo() },
-                                                onFermerFinisherDuo = { vm.fermerFinisherDuo() }
+                                                groupeFinisher = ui.groupeFinisher,
+                                                onValiderFinisherGroupe = { vm.validerFinisherGroupe() },
+                                                onFermerFinisherGroupe = { vm.fermerFinisherGroupe() }
                                             )
                                             OngletApp.SEANCE -> {
-                                                if (duo != null) {
-                                                    val profilCourant = duo.profilCourant
-                                                    val etatCourant = duo.etatCourant
-                                                    val partenaire = duo.profilAutre
-                                                    val reposAutre = duo.etatAutre.reposRestant
+                                                if (groupe != null) {
+                                                    val profilCourant = groupe.profilCourant
+                                                    val etatCourant = groupe.etatCourant
+                                                    val suivantPair = groupe.prochainParticipant()
                                                     EcranCoach(
                                                         etat = etatCourant,
                                                         equipement = profilCourant.equipementPour(ui.modeJour),
                                                         profil = profilCourant,
                                                         historique = vm.historiquePour(profilCourant.id),
-                                                        onTerminee = { faite -> vm.terminerSeanceDuoPour(profilCourant.id, faite) },
-                                                        onAbandon = { vm.abandonnerSeanceDuo() },
+                                                        onTerminee = { faite -> vm.terminerSeanceGroupePour(profilCourant.id, faite) },
+                                                        onAbandon = { vm.abandonnerSeanceGroupe() },
                                                         onAutocollantsMaj = { vm.majAutocollantsPour(profilCourant.id, it) },
                                                         coachVocalActif = ui.coachVocal,
                                                         onBasculerCoachVocal = { vm.basculerCoachVocal() },
+                                                        prochainMembreRelais = suivantPair?.second?.nomAffiche(),
+                                                        onPasserRelaisSuivant = if (suivantPair != null) ({ groupe.basculerSuivant() }) else null,
                                                         duoBanner = {
-                                                            Row(
+                                                            Column(
                                                                 Modifier.fillMaxWidth()
                                                                     .background(palette.surface)
-                                                                    .padding(horizontal = 14.dp, vertical = 8.dp),
-                                                                horizontalArrangement = Arrangement.SpaceBetween,
-                                                                verticalAlignment = Alignment.CenterVertically
+                                                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                                                verticalArrangement = Arrangement.spacedBy(6.dp)
                                                             ) {
-                                                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                                                    AvatarProfil(profilCourant, taille = 28.dp)
-                                                                    Text(
-                                                                        "DUO · Tour de ${profilCourant.nomAffiche()}",
-                                                                        fontWeight = FontWeight.Bold, fontSize = 13.sp, color = palette.vertEnergie
-                                                                    )
-                                                                }
-                                                                val finiAutre = if (duo.tourB) duo.aTermine else duo.bTermine
-                                                                if (!finiAutre) {
-                                                                    Box(
-                                                                        Modifier.clip(RoundedCornerShape(999.dp))
-                                                                            .background(AccentAplat)
-                                                                            .clickable { duo.basculer() }
-                                                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                                Row(
+                                                                    Modifier.fillMaxWidth(),
+                                                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                                                    verticalAlignment = Alignment.CenterVertically
+                                                                ) {
+                                                                    Row(
+                                                                        Modifier.weight(1f),
+                                                                        verticalAlignment = Alignment.CenterVertically,
+                                                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                                                                     ) {
+                                                                        AvatarProfil(profilCourant, taille = 28.dp)
                                                                         Text(
-                                                                            if (reposAutre != null) "⇄ ${partenaire.nomAffiche()} (${reposAutre}s)"
-                                                                            else "⇄ ${partenaire.nomAffiche()}",
-                                                                            color = TexteSurAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp
+                                                                            "${groupe.labelMode} · Tour de ${profilCourant.nomAffiche()}",
+                                                                            fontWeight = FontWeight.Bold,
+                                                                            fontSize = 13.sp,
+                                                                            color = palette.vertEnergie,
+                                                                            maxLines = 1,
+                                                                            overflow = TextOverflow.Ellipsis
                                                                         )
+                                                                    }
+                                                                    if (suivantPair != null) {
+                                                                        val (idxSuiv, profSuiv) = suivantPair
+                                                                        val repSuiv = groupe.etats[idxSuiv].reposRestant
+                                                                        Box(
+                                                                            Modifier.clip(RoundedCornerShape(999.dp))
+                                                                                .background(AccentAplat)
+                                                                                .clickable { groupe.basculerSuivant() }
+                                                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                                                        ) {
+                                                                            Text(
+                                                                                if (!groupe.estTrio && repSuiv != null) "⇄ ${profSuiv.nomAffiche()} (${repSuiv}s)"
+                                                                                else "⇄ ${profSuiv.nomAffiche()}",
+                                                                                color = TexteSurAccent,
+                                                                                fontWeight = FontWeight.Bold,
+                                                                                fontSize = 12.sp,
+                                                                                maxLines = 1,
+                                                                                softWrap = false
+                                                                            )
+                                                                        }
+                                                                    }
+                                                                }
+
+                                                                // Barre des 3 membres en mode Trio : changement direct en 1 tap + repos en temps réel
+                                                                if (groupe.estTrio) {
+                                                                    Row(
+                                                                        Modifier.fillMaxWidth(),
+                                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                                    ) {
+                                                                        groupe.participants.forEachIndexed { idx, membre ->
+                                                                            val estActifM = idx == groupe.indexActif
+                                                                            val estFiniM = groupe.estTermine(membre.id)
+                                                                            val repM = groupe.etats[idx].reposRestant
+                                                                            val sousStatut = when {
+                                                                                estFiniM -> "✓"
+                                                                                estActifM -> "Actif"
+                                                                                repM != null -> "${repM}s"
+                                                                                else -> "Prêt"
+                                                                            }
+                                                                            Box(
+                                                                                Modifier.weight(1f)
+                                                                                    .clip(RoundedCornerShape(10.dp))
+                                                                                    .background(
+                                                                                        if (estActifM) palette.vertEnergie.copy(alpha = 0.16f)
+                                                                                        else palette.surface2
+                                                                                    )
+                                                                                    .border(
+                                                                                        1.dp,
+                                                                                        if (estActifM) AccentAplat else palette.bordureFine,
+                                                                                        RoundedCornerShape(10.dp)
+                                                                                    )
+                                                                                    .clickable(enabled = !estFiniM && !estActifM) {
+                                                                                        groupe.choisirParticipant(idx)
+                                                                                    }
+                                                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                                                contentAlignment = Alignment.Center
+                                                                            ) {
+                                                                                Text(
+                                                                                    "${membre.nomAffiche()} · $sousStatut",
+                                                                                    fontSize = 11.5.sp,
+                                                                                    fontWeight = if (estActifM) FontWeight.Bold else FontWeight.Medium,
+                                                                                    color = when {
+                                                                                        estFiniM -> palette.texteTertiaire
+                                                                                        estActifM -> palette.vertEnergie
+                                                                                        repM != null -> palette.orangeAccent
+                                                                                        else -> palette.textePrincipal
+                                                                                    },
+                                                                                    maxLines = 1,
+                                                                                    overflow = TextOverflow.Ellipsis
+                                                                                )
+                                                                            }
+                                                                        }
                                                                     }
                                                                 }
                                                             }

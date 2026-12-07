@@ -348,9 +348,10 @@ class RegistreProfils(private val e: Entrepot) {
         }
     }
 
-    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis()) {
+    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis(), points: Int = 1) {
         val precedents = e.lire(CLE_BONUS_DUO)?.split(",")?.mapNotNull { it.toLongOrNull() }.orEmpty()
-        val recents = (listOf(maintenantMillis) + precedents).take(30)
+        val ajouts = List(points.coerceIn(1, 5)) { i -> maintenantMillis + i }
+        val recents = (ajouts + precedents).take(40)
         e.ecrire(CLE_BONUS_DUO, recents.joinToString(","))
     }
 
@@ -472,8 +473,8 @@ class Store(context: Context) {
     fun intentionPrevention(id: String): String? = registre.intentionPrevention(id)
     fun definirIntentionPrevention(id: String, exerciceId: String?) =
         registre.definirIntentionPrevention(id, exerciceId)
-    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis()) =
-        registre.enregistrerBonusCoopDuo(maintenantMillis)
+    fun enregistrerBonusCoopDuo(maintenantMillis: Long = System.currentTimeMillis(), points: Int = 1) =
+        registre.enregistrerBonusCoopDuo(maintenantMillis, points)
     fun bonusCoopSemaine(maintenantMillis: Long = System.currentTimeMillis()): Int =
         registre.bonusCoopSemaine(maintenantMillis)
 

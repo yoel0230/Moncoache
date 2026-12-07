@@ -19,6 +19,7 @@ import com.leoy.moncoach.data.StyleMentor
 import com.leoy.moncoach.data.Tribu
 import com.leoy.moncoach.ui.CarteSouvenirBitmap
 import com.leoy.moncoach.ui.EtatSeance
+import com.leoy.moncoach.ui.EtatSeanceGroupe
 import com.leoy.moncoach.ui.fmtDisqueKg
 import com.leoy.moncoach.ui.fmtTonnageCompact
 import org.junit.Assert.assertEquals
@@ -223,5 +224,64 @@ class MonCoachV7Test {
         val seanceJ = SeanceFaite(System.currentTimeMillis(), "Mission Junior", 1200, listOf(SerieFaite("pompes-genoux", 10, 0.0)))
         val bmpJ = CarteSouvenirBitmap.generer(seanceJ, j, Mentor.analyserFinSeance(seanceJ, emptyList(), j), emptyList())
         assertEquals(900, bmpJ.width)
+    }
+
+    @Test
+    fun seanceTrioParentEtDeuxEnfantsRotationEtFinisher() {
+        val papa = profilAdulte().copy(id = "p-papa", prenom = "Papa", age = 38)
+        val ado = profilAdulte().copy(id = "p-ado", prenom = "Lucas", age = 15, poidsKg = 56.0)
+        val junior = profilJunior().copy(id = "p-jun", prenom = "Chloé", age = 10)
+
+        val jourPapa = Programme.generer(papa).first()
+        val jourAdo = Programme.generer(ado).first()
+        val jourJunior = Programme.generer(junior).first()
+        assertTrue(jourJunior.exercices.all { Bibliotheque.juniorSafe(Bibliotheque.parId(it.exerciceId)) })
+
+        val trio = EtatSeanceGroupe(
+            listOf(
+                papa to EtatSeance(jourPapa),
+                ado to EtatSeance(jourAdo),
+                junior to EtatSeance(jourJunior)
+            )
+        )
+        assertTrue(trio.estTrio)
+        assertEquals("TRIO", trio.labelMode)
+        assertEquals("p-papa", trio.profilCourant.id)
+
+        // Ronde à 3 : Papa -> Lucas -> Chloé -> Papa
+        trio.basculerSuivant()
+        assertEquals("p-ado", trio.profilCourant.id)
+        trio.basculerSuivant()
+        assertEquals("p-jun", trio.profilCourant.id)
+        trio.basculerSuivant()
+        assertEquals("p-papa", trio.profilCourant.id)
+
+        // Sélection directe d'un enfant en 1 tap
+        trio.choisirParticipant(2)
+        assertEquals("p-jun", trio.profilCourant.id)
+
+        // Chloé termine sa séance plus courte -> passe automatiquement à Papa, et Chloé sort de la ronde
+        assertFalse(trio.marquerTermine("p-jun"))
+        assertEquals("p-papa", trio.profilCourant.id)
+        trio.basculerSuivant()
+        assertEquals("p-ado", trio.profilCourant.id)
+        trio.basculerSuivant()
+        assertEquals("p-papa", trio.profilCourant.id)
+
+        assertFalse(trio.marquerTermine("p-papa"))
+        assertEquals("p-ado", trio.profilCourant.id)
+        assertTrue(trio.marquerTermine("p-ado"))
+        assertTrue(trio.tousTermines())
+
+        // Finisher Synchro Trio : 45 s Adulte, 30 s Ado, 20 s Junior + 2 Bonus d'Unité
+        val finisher = Mentor.defiFinisherGroupe(listOf(papa, ado, junior))
+        assertEquals(3, finisher.participants.size)
+        assertEquals(listOf(45, 30, 20), finisher.participants.map { it.dureeSec })
+        assertEquals(2, finisher.bonusUnite)
+
+        val r = RegistreProfils(FauxEntrepot())
+        val maintenant = System.currentTimeMillis()
+        r.enregistrerBonusCoopDuo(maintenant, points = finisher.bonusUnite)
+        assertEquals(2, r.bonusCoopSemaine(maintenant))
     }
 }

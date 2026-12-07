@@ -287,3 +287,18 @@ data class DefiFinisherDuo(
     val dureeBSec: Int,
     val description: String
 )
+
+/** v7.1 : Participant d'un Finisher Synchro familial (Duo ou Trio). */
+data class ParticipantFinisher(
+    val profil: Profil,
+    val dureeSec: Int
+)
+
+/** v7.1 : Défi Finisher Coopératif multi-membres (Duo à 2 ou Trio à 3 avec ses deux enfants). */
+data class DefiFinisherGroupe(
+    val titre: String,
+    val exerciceId: String,
+    val participants: List<ParticipantFinisher>,
+    val bonusUnite: Int,
+    val description: String
+)

@@ -132,7 +132,9 @@ fun EcranCoach(
     onInstantane: (SeanceEnCours) -> Unit = {},
     coachVocalActif: Boolean = false,
     onBasculerCoachVocal: () -> Unit = {},
-    duoBanner: (@Composable () -> Unit)? = null
+    duoBanner: (@Composable () -> Unit)? = null,
+    prochainMembreRelais: String? = null,
+    onPasserRelaisSuivant: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
@@ -390,6 +392,25 @@ fun EcranCoach(
                                 BoutonSecondaire(texte = "-15 s", onClick = { etat.reposRestant = maxOf(0, repos - 15); etat.reposTotal = maxOf(15, etat.reposTotal - 15) })
                                 BoutonSecondaire(texte = "+15 s", onClick = { etat.reposRestant = repos + 15; etat.reposTotal += 15 })
                                 BoutonPrincipal(texte = "Passer", onClick = { etat.reposRestant = null; ReposForegroundService.arreter(context) }, hauteur = 52.dp)
+                            }
+                            if (!prochainMembreRelais.isNullOrBlank() && onPasserRelaisSuivant != null) {
+                                Spacer(Modifier.height(10.dp))
+                                Box(
+                                    Modifier.fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(palette.vertEnergie.copy(alpha = 0.16f))
+                                        .border(1.dp, AccentAplat, RoundedCornerShape(14.dp))
+                                        .clickable { onPasserRelaisSuivant() }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        "⇄ Passer le téléphone à $prochainMembreRelais",
+                                        color = palette.vertEnergie,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.5.sp
+                                    )
+                                }
                             }
                             if (etat.indexExo < etat.plans.size) {
                                 val planAct = etat.planActuel()

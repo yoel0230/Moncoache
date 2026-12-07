@@ -4,7 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.CheckInJour
-import com.leoy.moncoach.data.DefiFinisherDuo
+import com.leoy.moncoach.data.DefiFinisherGroupe
 import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeSeance
@@ -39,14 +39,14 @@ data class EtatUiMonCoach(
     val routinesFavorites: List<RoutineFavorite> = emptyList(),
     val intentionPreventionId: String? = null,
     val bonusCoopSemaine: Int = 0,
-    val duoFinisher: Pair<Pair<Profil, Profil>, DefiFinisherDuo>? = null,
+    val groupeFinisher: DefiFinisherGroupe? = null,
     val familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
     val modeJour: ModeSeance = ModeSeance.SALLE,
     val checkInJour: CheckInJour = CheckInJour(),
     val coachVocal: Boolean = false,
     val enCours: SeanceEnCours? = null,
     val seance: EtatSeance? = null,
-    val seanceDuo: EtatSeanceDuo? = null,
+    val seanceGroupe: EtatSeanceGroupe? = null,
     val montreSeanceLibre: Boolean = false,
     val onglet: OngletApp = OngletApp.ACCUEIL,
     val selectionFaite: Boolean = false,
@@ -119,8 +119,8 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                 checkInJour = CheckInJour(),
                 enCours = enCours,
                 seance = null,
-                seanceDuo = null,
-                duoFinisher = null,
+                seanceGroupe = null,
+                groupeFinisher = null,
                 montreSeanceLibre = false,
                 onglet = OngletApp.ACCUEIL,
                 selectionFaite = true,
@@ -377,29 +377,32 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         _ui.update { it.copy(montreSeanceLibre = ouvert) }
     }
 
-    fun demarrerSeanceDuo(partenaire: Profil, jourA: JourProgramme, jourB: JourProgramme) {
-        val a = _ui.value.actif ?: return
-        val etatA = EtatSeance(jourA).apply {
-            autocollants = _ui.value.autocollants
-            if (jourA.exercices.isNotEmpty()) {
-                reps = jourA.exercices.first().repsCible
-                poids = jourA.exercices.first().chargeSuggereeKg ?: 0.0
+    fun demarrerSeanceGroupe(membresEtJours: List<Pair<Profil, JourProgramme>>) {
+        if (membresEtJours.size < 2) return
+        val actifId = _ui.value.actif?.id
+        val etats = membresEtJours.map { (membre, jour) ->
+            val etat = EtatSeance(jour).apply {
+                autocollants = if (membre.id == actifId) _ui.value.autocollants else store.chargerAutocollants(membre.id)
+                if (jour.exercices.isNotEmpty()) {
+                    reps = jour.exercices.first().repsCible
+                    poids = jour.exercices.first().chargeSuggereeKg ?: 0.0
+                }
             }
-        }
-        val etatB = EtatSeance(jourB).apply {
-            autocollants = store.chargerAutocollants(partenaire.id)
-            if (jourB.exercices.isNotEmpty()) {
-                reps = jourB.exercices.first().repsCible
-                poids = jourB.exercices.first().chargeSuggereeKg ?: 0.0
-            }
+            membre to etat
         }
         _ui.update {
             it.copy(
                 seance = null,
-                seanceDuo = EtatSeanceDuo(a, etatA, partenaire, etatB),
+                seanceGroupe = EtatSeanceGroupe(etats),
+                groupeFinisher = null,
                 onglet = OngletApp.SEANCE
             )
         }
+    }
+
+    fun demarrerSeanceDuo(partenaire: Profil, jourA: JourProgramme, jourB: JourProgramme) {
+        val a = _ui.value.actif ?: return
+        demarrerSeanceGroupe(listOf(a to jourA, partenaire to jourB))
     }
 
     fun historiquePour(profilId: String): List<SeanceFaite> =
@@ -413,33 +416,32 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         }
     }
 
-    fun terminerSeanceDuoPour(profilId: String, faite: SeanceFaite) {
-        val duo = _ui.value.seanceDuo ?: return
-        val cible = listOf(duo.profilA, duo.profilB).firstOrNull { it.id == profilId } ?: return
+    fun terminerSeanceGroupePour(profilId: String, faite: SeanceFaite) {
+        val groupe = _ui.value.seanceGroupe ?: return
+        val cible = groupe.participants.firstOrNull { it.id == profilId } ?: return
         if (cible.debutCycleMillis == 0L) {
             store.sauverProfil(cible.copy(debutCycleMillis = faite.dateMillis))
         }
         store.ajouterSeance(profilId, faite)
-        if (profilId == duo.profilA.id) duo.aTermine = true else duo.bTermine = true
+        val toutFini = groupe.marquerTermine(profilId)
 
         val profils = store.chargerProfils()
         val actifId = _ui.value.actif?.id
         val histActif = if (actifId != null) store.chargerHistorique(actifId) else emptyList()
 
-        if (duo.aTermine && duo.bTermine) {
-            val defi = Mentor.defiFinisherDuo(duo.profilA, duo.profilB)
+        if (toutFini) {
+            val defi = Mentor.defiFinisherGroupe(groupe.participants)
             _ui.update {
                 it.copy(
                     profils = profils,
                     historique = histActif,
                     familleHistoriques = rechargerFamille(profils),
-                    seanceDuo = null,
-                    duoFinisher = (duo.profilA to duo.profilB) to defi,
+                    seanceGroupe = null,
+                    groupeFinisher = defi,
                     onglet = OngletApp.ACCUEIL
                 )
             }
         } else {
-            duo.basculer()
             _ui.update {
                 it.copy(
                     profils = profils,
@@ -450,8 +452,8 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         }
     }
 
-    fun abandonnerSeanceDuo() {
-        _ui.update { it.copy(seanceDuo = null, duoFinisher = null, onglet = OngletApp.ACCUEIL) }
+    fun abandonnerSeanceGroupe() {
+        _ui.update { it.copy(seanceGroupe = null, groupeFinisher = null, onglet = OngletApp.ACCUEIL) }
     }
 
     fun ajouterRoutineFavorite(nom: String, exerciceIds: List<String>) {
@@ -472,18 +474,19 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         _ui.update { it.copy(intentionPreventionId = store.intentionPrevention(p.id)) }
     }
 
-    fun validerFinisherDuo() {
-        store.enregistrerBonusCoopDuo()
+    fun validerFinisherGroupe() {
+        val pts = _ui.value.groupeFinisher?.bonusUnite ?: 1
+        store.enregistrerBonusCoopDuo(points = pts)
         _ui.update {
             it.copy(
-                duoFinisher = null,
+                groupeFinisher = null,
                 bonusCoopSemaine = store.bonusCoopSemaine()
             )
         }
     }
 
-    fun fermerFinisherDuo() {
-        _ui.update { it.copy(duoFinisher = null) }
+    fun fermerFinisherGroupe() {
+        _ui.update { it.copy(groupeFinisher = null) }
     }
 
     fun exporterJson(): String = SauvegardeJson.exporter(store.registre)

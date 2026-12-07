@@ -49,7 +49,7 @@ import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Dates
-import com.leoy.moncoach.data.DefiFinisherDuo
+import com.leoy.moncoach.data.DefiFinisherGroupe
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.JourProgramme
@@ -167,12 +167,15 @@ fun EcranAccueil(
     onCheckInChange: (CheckInJour) -> Unit = {},
     onOuvrirSeanceLibre: () -> Unit = {},
     onDemarrerDuo: (Profil) -> Unit = {},
-    // v7.0 : Routines favorites, Contrat Prévention 1-Tap & Finisher Synchro Duo
+    onDemarrerGroupe: (List<Profil>) -> Unit = { partenaires ->
+        partenaires.firstOrNull()?.let { onDemarrerDuo(it) }
+    },
+    // v7.0 / v7.1 : Routines favorites, Contrat Prévention 1-Tap & Finisher Synchro Duo/Trio
     routinesFavorites: List<RoutineFavorite> = emptyList(),
     intentionPreventionId: String? = null,
-    duoFinisher: Pair<Pair<Profil, Profil>, DefiFinisherDuo>? = null,
-    onValiderFinisherDuo: () -> Unit = {},
-    onFermerFinisherDuo: () -> Unit = {}
+    groupeFinisher: DefiFinisherGroupe? = null,
+    onValiderFinisherGroupe: () -> Unit = {},
+    onFermerFinisherGroupe: () -> Unit = {}
 ) {
     var montreSheetBio by remember { mutableStateOf(false) }
     var montreChoixDuo by remember { mutableStateOf(false) }
@@ -550,7 +553,8 @@ fun EcranAccueil(
                     }
                     if (profils.size >= 2) {
                         BoutonSecondaire(
-                            texte = "Séance Duo à 2 (1 téléphone)",
+                            texte = if (profils.size >= 3) "Séance Duo ou Trio en famille (1 téléphone)"
+                            else "Séance Duo à 2 (1 téléphone)",
                             onClick = { montreChoixDuo = true },
                             modifier = Modifier.fillMaxWidth(),
                             hauteur = 48.dp
@@ -682,44 +686,99 @@ fun EcranAccueil(
 
     if (montreChoixDuo) {
         val autres = profils.filter { it.id != profil.id }
+        var choisisIds by remember(autres) {
+            mutableStateOf(autres.take(2).map { it.id }.toSet())
+        }
+        val partenairesChoisis = autres.filter { it.id in choisisIds }
+        val totalGroupe = 1 + partenairesChoisis.size
+        val titreMode = when {
+            autres.size >= 2 -> "Séance Duo ou Trio en famille"
+            else -> "Séance Duo à 2"
+        }
         AlertDialog(
             onDismissRequest = { montreChoixDuo = false },
-            title = { Text("Séance Duo à 2") },
+            title = { Text(titreMode, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Avec qui t'entraînes-tu aujourd'hui ? Chacun garde ses charges, son chrono et ses récompenses.", fontSize = 13.sp, color = TexteDoux)
+                    Text(
+                        if (autres.size >= 2)
+                            "Coche 1 ou 2 membres qui s'entraînent avec ${profil.nomAffiche()} (Duo à 2 ou Trio à 3). Chacun garde son programme, ses charges/étoiles et son chrono."
+                        else
+                            "Avec qui t'entraînes-tu aujourd'hui ? Chacun garde ses charges, son chrono et ses récompenses.",
+                        fontSize = 13.sp,
+                        color = TexteDoux
+                    )
                     autres.forEach { autre ->
+                        val coche = autre.id in choisisIds
                         CarteMonCoach(
                             modifier = Modifier.fillMaxWidth().clickable {
-                                montreChoixDuo = false
-                                onDemarrerDuo(autre)
+                                choisisIds = when {
+                                    coche -> choisisIds - autre.id
+                                    choisisIds.size < 2 -> choisisIds + autre.id
+                                    else -> choisisIds.drop(1).toSet() + autre.id
+                                }
                             },
-                            couleur = Surface2
+                            couleur = if (coche) VertEnergie.copy(alpha = 0.14f) else Surface2
                         ) {
-                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
                                 AvatarProfil(autre, taille = 40.dp)
-                                Column {
+                                Column(Modifier.weight(1f)) {
                                     Text(autre.nomAffiche(), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextePrincipal)
                                     Text("${autre.trancheAge().label} · ${autre.objectif.label}", fontSize = 12.sp, color = TexteDoux)
+                                }
+                                Box(
+                                    Modifier.size(28.dp).clip(CircleShape)
+                                        .background(if (coche) AccentAplat else Surface)
+                                        .border(1.dp, if (coche) AccentAplat else BordureFine, CircleShape),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        if (coche) "✓" else "+",
+                                        color = if (coche) TexteSurAccent else TexteDoux,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
                                 }
                             }
                         }
                     }
                 }
             },
-            confirmButton = {},
+            confirmButton = {
+                TextButton(
+                    enabled = partenairesChoisis.isNotEmpty(),
+                    onClick = {
+                        if (partenairesChoisis.isNotEmpty()) {
+                            montreChoixDuo = false
+                            onDemarrerGroupe(partenairesChoisis)
+                        }
+                    }
+                ) {
+                    Text(
+                        when (partenairesChoisis.size) {
+                            0 -> "Choisis 1 ou 2 profils"
+                            1 -> "Lancer en Duo ($totalGroupe)"
+                            else -> "Lancer en Trio ($totalGroupe)"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = if (partenairesChoisis.isNotEmpty()) VertEnergie else TexteTertiaire
+                    )
+                }
+            },
             dismissButton = { TextButton(onClick = { montreChoixDuo = false }) { Text("Annuler") } }
         )
     }
 
-    // ---------- v7.0 : Défi Finisher Coopératif Synchro en fin de séance Duo ----------
-    val finisher = duoFinisher
+    // ---------- v7.0 / v7.1 : Défi Finisher Coopératif Synchro en fin de séance Duo / Trio ----------
+    val finisher = groupeFinisher
     if (finisher != null) {
-        val (binome, defi) = finisher
-        val (pA, pB) = binome
-        val dureeMax = maxOf(defi.dureeASec, defi.dureeBSec)
-        var lance by remember(defi) { mutableStateOf(false) }
-        var ecoule by remember(defi) { mutableStateOf(0) }
+        val dureeMax = finisher.participants.maxOfOrNull { it.dureeSec } ?: 45
+        var lance by remember(finisher) { mutableStateOf(false) }
+        var ecoule by remember(finisher) { mutableStateOf(0) }
         LaunchedEffect(lance) {
             if (lance) {
                 while (ecoule < dureeMax) {
@@ -729,29 +788,37 @@ fun EcranAccueil(
             }
         }
         AlertDialog(
-            onDismissRequest = onFermerFinisherDuo,
-            title = { Text(defi.titre, fontWeight = FontWeight.Bold, color = VertEnergie) },
+            onDismissRequest = onFermerFinisherGroupe,
+            title = { Text(finisher.titre, fontWeight = FontWeight.Bold, color = VertEnergie) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(defi.description, fontSize = 13.sp, color = TexteDoux)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        listOf(pA to defi.dureeASec, pB to defi.dureeBSec).forEach { (membre, cibleSec) ->
-                            val rest = (cibleSec - ecoule).coerceAtLeast(0)
+                    Text(finisher.description, fontSize = 13.sp, color = TexteDoux)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        finisher.participants.forEach { part ->
+                            val rest = (part.dureeSec - ecoule).coerceAtLeast(0)
                             CarteMonCoach(modifier = Modifier.weight(1f), couleur = Surface2) {
                                 Column(
-                                    Modifier.padding(12.dp).fillMaxWidth(),
+                                    Modifier.padding(horizontal = 6.dp, vertical = 10.dp).fillMaxWidth(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    AvatarProfil(membre, taille = 36.dp)
-                                    Text(membre.nomAffiche(), fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                    AvatarProfil(part.profil, taille = 34.dp)
+                                    Text(
+                                        part.profil.nomAffiche(),
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                     Text(
                                         if (rest == 0 && lance) "Bravo ✓" else "${rest}\u00A0s",
                                         fontFamily = PoliceTitres,
                                         fontWeight = FontWeight.Bold,
-                                        fontSize = 20.sp,
+                                        fontSize = if (finisher.participants.size >= 3) 17.sp else 20.sp,
                                         color = if (rest == 0 && lance) VertEnergie else OrangeAccent,
-                                        style = StyleTabulaire
+                                        style = StyleTabulaire,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -763,11 +830,11 @@ fun EcranAccueil(
                 if (!lance) {
                     TextButton(onClick = { lance = true }) { Text("Lancer le chrono synchro") }
                 } else {
-                    TextButton(onClick = onValiderFinisherDuo) { Text("Valider le Bonus Tribu ✓") }
+                    TextButton(onClick = onValiderFinisherGroupe) { Text("Valider +${finisher.bonusUnite} Bonus Tribu ✓") }
                 }
             },
             dismissButton = {
-                TextButton(onClick = onFermerFinisherDuo) { Text("Plus tard") }
+                TextButton(onClick = onFermerFinisherGroupe) { Text("Plus tard") }
             }
         )
     }

@@ -153,6 +153,68 @@ class EtatSeanceDuo(
 }
 
 /**
+ * v7.1 — État d'une séance multi-profils en famille (Duo à 2 ou Trio à 3 sur 1 téléphone).
+ * Chaque participant (parent + 1 ou 2 enfants) conserve strictement son programme adapté à son âge,
+ * ses charges, son propre minuteur de repos en direct et ses autocollants isolés.
+ */
+class EtatSeanceGroupe(
+    membres: List<Pair<Profil, EtatSeance>>
+) {
+    init {
+        require(membres.size >= 2) { "Une séance de groupe requiert au moins 2 profils." }
+    }
+
+    val participants: List<Profil> = membres.map { it.first }
+    val etats: List<EtatSeance> = membres.map { it.second }
+    var indexActif by mutableStateOf(0)
+    private val termines = mutableStateMapOf<String, Boolean>()
+
+    val taille: Int get() = participants.size
+    val estTrio: Boolean get() = participants.size >= 3
+    val labelMode: String get() = when (participants.size) {
+        2 -> "DUO"
+        3 -> "TRIO"
+        else -> "TRIBU"
+    }
+
+    val profilCourant: Profil get() = participants[indexActif]
+    val etatCourant: EtatSeance get() = etats[indexActif]
+
+    fun estTermine(profilId: String): Boolean = termines[profilId] == true
+    fun tousTermines(): Boolean = participants.all { estTermine(it.id) }
+
+    /** Prochain participant dans la ronde (ex. Papa -> Enfant 1 -> Enfant 2 -> Papa) non encore terminé. */
+    fun prochainParticipant(): Pair<Int, Profil>? {
+        for (decalage in 1 until participants.size) {
+            val idx = (indexActif + decalage) % participants.size
+            val p = participants[idx]
+            if (!estTermine(p.id)) return idx to p
+        }
+        return null
+    }
+
+    fun choisirParticipant(index: Int) {
+        if (index in participants.indices && !estTermine(participants[index].id)) {
+            indexActif = index
+        }
+    }
+
+    fun basculerSuivant() {
+        prochainParticipant()?.let { (idx, _) -> indexActif = idx }
+    }
+
+    /** Marque [profilId] comme terminé et passe automatiquement le tour au suivant s'il en reste. */
+    fun marquerTermine(profilId: String): Boolean {
+        termines[profilId] = true
+        if (tousTermines()) return true
+        if (participants[indexActif].id == profilId) {
+            basculerSuivant()
+        }
+        return false
+    }
+}
+
+/**
  * Plan d'un exercice de remplacement (v3.1 : suit le mode durée / reps du remplaçant).
  */
 internal fun planRemplace(plan: ExercicePlan, alt: com.leoy.moncoach.data.Exercice, profil: Profil): ExercicePlan {

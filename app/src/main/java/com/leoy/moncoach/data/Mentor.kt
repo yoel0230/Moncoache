@@ -514,19 +514,35 @@ object Mentor {
 
     /** v7.0 : Finisher Coopératif Duo (durées équilibrées par tranche d'âge). */
     fun defiFinisherDuo(profilA: Profil, profilB: Profil): DefiFinisherDuo {
+        val g = defiFinisherGroupe(listOf(profilA, profilB))
+        val dA = g.participants.getOrNull(0)?.dureeSec ?: 45
+        val dB = g.participants.getOrNull(1)?.dureeSec ?: 20
+        return DefiFinisherDuo(
+            titre = g.titre,
+            exerciceId = g.exerciceId,
+            dureeASec = dA,
+            dureeBSec = dB,
+            description = g.description
+        )
+    }
+
+    /** v7.1 : Finisher Coopératif Duo ou Trio (ex. parent + 2 enfants, durées équitables par âge). */
+    fun defiFinisherGroupe(membres: List<Profil>): DefiFinisherGroupe {
         fun dureeEquitable(p: Profil): Int = when (p.trancheAge()) {
             TrancheAge.JUNIOR -> 20
             TrancheAge.ADO -> 30
             TrancheAge.ADULTE -> 45
         }
-        val dA = dureeEquitable(profilA)
-        val dB = dureeEquitable(profilB)
-        return DefiFinisherDuo(
-            titre = "Finisher Synchro · Gainage Miroir",
+        val participants = membres.map { ParticipantFinisher(it, dureeEquitable(it)) }
+        val bonus = (membres.size - 1).coerceAtLeast(1)
+        val etiquettes = participants.joinToString(", ") { "${it.profil.nomAffiche()} (${it.dureeSec} s)" }
+        val modeNom = if (membres.size >= 3) "Trio" else "Duo"
+        return DefiFinisherGroupe(
+            titre = "Finisher Synchro $modeNom · Gainage",
             exerciceId = "planche",
-            dureeASec = dA,
-            dureeBSec = dB,
-            description = "${profilA.nomAffiche()} (${dA} s) et ${profilB.nomAffiche()} (${dB} s) partent ensemble pour débloquer +1 Bonus d'Unité pour la Quête de la Tribu !"
+            participants = participants,
+            bonusUnite = bonus,
+            description = "$etiquettes partent en même temps pour débloquer +$bonus Bonus d'Unité pour la Quête de la Tribu !"
         )
     }
 

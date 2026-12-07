@@ -12,8 +12,8 @@ android {
         applicationId = "com.leoy.moncoach"
         minSdk = 26
         targetSdk = 35
-        versionCode = 19
-        versionName = "7.0.0"
+        versionCode = 20
+        versionName = "7.1.0"
     }
 
     buildTypes {
