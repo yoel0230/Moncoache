@@ -55,6 +55,8 @@ object AffichageCoach {
  * bloquante AVANT toute transition (exercice suivant, repos ou écran de fin).
  */
 object CelebrationCoach {
-    fun requise(profil: Profil, exerciceTermine: Boolean): Boolean =
-        exerciceTermine && Autocollants.concerne(profil)
+    fun requise(profil: Profil, exerciceTermine: Boolean, exerciceId: String? = null): Boolean =
+        exerciceTermine &&
+            Autocollants.concerne(profil) &&
+            (exerciceId == null || Autocollants.estDansAlbum(profil, exerciceId))
 }

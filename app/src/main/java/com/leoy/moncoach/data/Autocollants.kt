@@ -65,11 +65,18 @@ object Autocollants {
     }
 
     /**
-     * Les exercices de l'album d'un profil : ceux qu'il peut réellement faire
-     * (équipement + équipements maison, filtre Junior si < 14 ans) — un enfant
-     * ne doit pas voir un autocollant impossible à gagner (barre lourde…).
+     * L'album des enfants/ados ne contient QUE les exercices au poids du corps
+     * (dont toutes les variantes de pompes) et les exercices à la barre fixe
+     * (filtrés par sécurité junior si < 14 ans) — jamais d'haltères, machines ni vélo.
      */
-    fun album(p: Profil): List<Exercice> = Bibliotheque.compatiblesPour(p, Equipement.SALLE)
+    fun album(p: Profil): List<Exercice> = Bibliotheque.exercices.filter { e ->
+        (e.besoin == Besoin.CORPS || e.besoin == Besoin.BARRE_FIXE) &&
+            (!p.estJunior() || Bibliotheque.juniorSafe(e))
+    }
+
+    /** Vrai si cet exercice fait partie de l'album d'autocollants du profil. */
+    fun estDansAlbum(p: Profil, exerciceId: String): Boolean =
+        album(p).any { it.id == exerciceId }
 
     /** Trophée « Collection complète » : tous les autocollants de l'album gagnés ≥ 1 fois. */
     fun collectionComplete(collection: Map<String, Autocollant>, p: Profil): Boolean {
@@ -77,7 +84,13 @@ object Autocollants {
         return possibles.isNotEmpty() && possibles.all { (collection[it.id]?.compteur ?: 0) >= 1 }
     }
 
-    /** Nombre d'autocollants distincts gagnés (pour « X / N autocollants »). */
+    /** Nombre d'autocollants distincts gagnés dans [collection]. */
     fun nbGagnes(collection: Map<String, Autocollant>): Int =
         collection.values.count { it.compteur >= 1 }
+
+    /** Nombre d'autocollants distincts gagnés qui appartiennent à l'album de [p]. */
+    fun nbGagnes(collection: Map<String, Autocollant>, p: Profil): Int {
+        val idsAlbum = album(p).map { it.id }.toSet()
+        return collection.count { (id, a) -> id in idsAlbum && a.compteur >= 1 }
+    }
 }

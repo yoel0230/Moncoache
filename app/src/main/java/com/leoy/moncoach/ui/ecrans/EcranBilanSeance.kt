@@ -293,18 +293,18 @@ internal fun EcranBilanSeance(
                 }
             }
 
-            if (profil.estJunior() || (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty())) {
+            val nbAutoAlbum = if (Autocollants.concerne(profil)) Autocollants.nbGagnes(etat.autocollants, profil) else 0
+            if (profil.estJunior() || nbAutoAlbum > 0) {
                 Column(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     if (profil.estJunior()) {
                         Text("★", fontSize = 40.sp, color = palette.orangeAccent)
                         Text("+1 étoile gagnée !", color = palette.textePrincipal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
                         Text("Retrouve tes badges dans Progrès.", color = palette.texteDoux, fontSize = 13.5.sp)
                     }
-                    if (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty()) {
+                    if (nbAutoAlbum > 0) {
                         Spacer(Modifier.height(4.dp))
-                        val nbAuto = etat.autocollants.size
                         Text(
-                            "Autocollants dans ton album : $nbAuto — va les voir dans Progrès !",
+                            "Autocollants dans ton album : $nbAutoAlbum — va les voir dans Progrès !",
                             color = palette.textePrincipal,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold

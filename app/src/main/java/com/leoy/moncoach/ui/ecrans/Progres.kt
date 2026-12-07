@@ -588,7 +588,7 @@ fun couleurNiveauAutocollant(n: NiveauAutocollant?): Color = when (n) {
 
 fun LazyListScope.sectionAlbum(profil: Profil, collection: Map<String, Autocollant>) {
     val possibles = Autocollants.album(profil)
-    val gagnes = Autocollants.nbGagnes(collection)
+    val gagnes = Autocollants.nbGagnes(collection, profil)
     item {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
@@ -658,7 +658,7 @@ fun LazyListScope.sectionAlbum(profil: Profil, collection: Map<String, Autocolla
 @Composable
 fun GrilleAlbum(profil: Profil, collection: Map<String, Autocollant>) {
     val possibles = Autocollants.album(profil)
-    val gagnes = Autocollants.nbGagnes(collection)
+    val gagnes = Autocollants.nbGagnes(collection, profil)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,

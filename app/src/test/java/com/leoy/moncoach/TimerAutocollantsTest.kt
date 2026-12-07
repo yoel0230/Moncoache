@@ -239,7 +239,35 @@ class TimerAutocollantsTest {
         assertFalse("Il en manque un : pas de trophée", Autocollants.collectionComplete(presque, junior))
         val complet = album.associate { it.id to Autocollant(it.id, 1, 0L) }
         assertTrue(Autocollants.collectionComplete(complet, junior))
-        assertEquals(album.size, Autocollants.nbGagnes(complet))
+        assertEquals(album.size, Autocollants.nbGagnes(complet, junior))
+    }
+
+    @Test
+    fun albumEnfantUniquementPoidsDuCorpsPompesEtBarreFixe() {
+        val juniorSalle = profil(10, equipement = Equipement.SALLE, velo = true, barre = true)
+        val album = Autocollants.album(juniorSalle)
+        assertTrue(album.isNotEmpty())
+        assertTrue(
+            "Seuls poids du corps et barre fixe doivent figurer dans l'album",
+            album.all { it.besoin == Besoin.CORPS || it.besoin == Besoin.BARRE_FIXE }
+        )
+        val ids = album.map { it.id }.toSet()
+        assertTrue("pompes" in ids)
+        assertTrue("pompes-genoux" in ids)
+        assertTrue("tractions" in ids)
+        assertTrue("suspension-barre" in ids)
+        assertFalse("dev-couche-halteres" in ids)
+        assertFalse("velo-endurance" in ids)
+
+        assertTrue(com.leoy.moncoach.data.CelebrationCoach.requise(juniorSalle, true, "pompes"))
+        assertTrue(com.leoy.moncoach.data.CelebrationCoach.requise(juniorSalle, true, "tractions"))
+        assertFalse(com.leoy.moncoach.data.CelebrationCoach.requise(juniorSalle, true, "dev-couche-halteres"))
+
+        val mixte = mapOf(
+            "pompes" to Autocollant("pompes", 1, 100L),
+            "dev-couche-halteres" to Autocollant("dev-couche-halteres", 2, 100L)
+        )
+        assertEquals(1, Autocollants.nbGagnes(mixte, juniorSalle))
     }
 
     // ---------- Durées par exercice dans l'historique ----------

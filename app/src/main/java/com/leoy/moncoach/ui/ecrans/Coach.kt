@@ -513,7 +513,7 @@ fun EcranCoach(
                                     etat.reposRestant = plan.reposSec
                                 } else {
                                     etat.dureesExo[plan.exerciceId] = (etat.dureesExo[plan.exerciceId] ?: 0) + chronoSec
-                                    if (CelebrationCoach.requise(profil, exerciceTermine = true)) {
+                                    if (CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = plan.exerciceId)) {
                                         val (nouvelle, gagne) = Autocollants.enregistrer(etat.autocollants, plan.exerciceId, System.currentTimeMillis())
                                         etat.autocollants = nouvelle
                                         onAutocollantsMaj(nouvelle)
@@ -1067,7 +1067,7 @@ fun EcranCoach(
                             if (coachVocalActif) {
                                 vocal?.parler("Exercice terminé, bravo !", urgent = false)
                             }
-                            if (CelebrationCoach.requise(profil, exerciceTermine = true)) {
+                            if (CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = plan.exerciceId)) {
                                 val (nouvelle, gagne) = Autocollants.enregistrer(
                                     etat.autocollants, plan.exerciceId, System.currentTimeMillis()
                                 )
