@@ -60,7 +60,9 @@ class RegistreProfils(private val e: Entrepot) {
         // v3.1 : équipements maison (vélo stationnaire / barre fixe)
         p.veloStationnaire.toString(), p.barreFixe.toString(),
         // v4.0 : exclusions, limites, début de cycle (absents des lignes v3.x -> valeurs par défaut)
-        p.exercicesExclus.joinToString(","), p.limites.joinToString(","), p.debutCycleMillis.toString()
+        p.exercicesExclus.joinToString(","), p.limites.joinToString(","), p.debutCycleMillis.toString(),
+        // v5.0 : style du coach-mentor
+        p.styleMentor.name
     ).joinToString("|")
 
     private fun ligneEnProfil(ligne: String): Profil? = try {
@@ -81,7 +83,10 @@ class RegistreProfils(private val e: Entrepot) {
             barreFixe = c.getOrNull(11)?.toBoolean() ?: false,
             exercicesExclus = c.getOrNull(12)?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
             limites = c.getOrNull(13)?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet(),
-            debutCycleMillis = c.getOrNull(14)?.toLongOrNull() ?: 0L
+            debutCycleMillis = c.getOrNull(14)?.toLongOrNull() ?: 0L,
+            styleMentor = c.getOrNull(15)?.let { nom ->
+                try { StyleMentor.valueOf(nom) } catch (_: Exception) { null }
+            } ?: StyleMentor.BIENVEILLANT
         )
     } catch (ex: Exception) { null }
 
@@ -404,21 +409,11 @@ object Stats {
         return streak
     }
 
-    /** Séances dans la semaine en cours (lundi à dimanche). */
+    /** Séances dans la semaine en cours (lundi à dimanche, indépendant de la locale). */
     fun seancesCetteSemaine(hist: List<SeanceFaite>): Int {
-        val cal = java.util.Calendar.getInstance()
-        cal.set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-        val lundi = cal.timeInMillis
+        val lundi = Dates.debutSemaineLundiMillis()
         return hist.count { it.dateMillis >= lundi }
     }
 
-    private fun jourEpoch(millis: Long): Long {
-        val cal = java.util.Calendar.getInstance()
-        cal.timeInMillis = millis
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-        return cal.timeInMillis / 86_400_000L
-    }
+    private fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
 }

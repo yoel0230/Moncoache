@@ -33,17 +33,8 @@ object Gamification {
     }
 
     /** Nombre de semaines (lundi-dimanche) distinctes contenant au moins une séance. */
-    fun semainesDistinctes(hist: List<SeanceFaite>): Int {
-        val cal = java.util.Calendar.getInstance()
-        val semaines = hist.map { s ->
-            cal.timeInMillis = s.dateMillis
-            cal.set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
-            cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-            cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-            cal.timeInMillis / (7L * 86_400_000L)
-        }.toSet()
-        return semaines.size
-    }
+    fun semainesDistinctes(hist: List<SeanceFaite>): Int =
+        hist.map { Dates.cleSemaineLundi(it.dateMillis) }.toSet().size
 
     fun badges(hist: List<SeanceFaite>, joursParSemaine: Int): List<Badge> {
         val n = hist.size

@@ -116,6 +116,7 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
     var veloMaison by remember { mutableStateOf(initial?.veloStationnaire ?: false) }
     var barreMaison by remember { mutableStateOf(initial?.barreFixe ?: false) }
     var jours by remember { mutableStateOf(initial?.joursParSemaine ?: 3) }
+    var styleMentor by remember { mutableStateOf(initial?.styleMentor ?: com.leoy.moncoach.data.StyleMentor.BIENVEILLANT) }
     var ageTxt by remember { mutableStateOf(initial?.age?.toString() ?: "") }
     var poidsTxt by remember { mutableStateOf(initial?.poidsKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "") }
     var erreur by remember { mutableStateOf<String?>(null) }
@@ -238,6 +239,19 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
             }
         }
         item {
+            Text("Personnalité du Coach-Mentor", fontWeight = FontWeight.Bold)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(com.leoy.moncoach.data.StyleMentor.values().toList()) { s ->
+                    FilterChip(
+                        selected = styleMentor == s,
+                        onClick = { styleMentor = s },
+                        label = { Text(s.label) }
+                    )
+                }
+            }
+            Text(styleMentor.description, color = TexteDoux, fontSize = 12.sp)
+        }
+        item {
             Text("Âge et poids (ils servent à calculer les séries et la charge de départ)", fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(
@@ -283,7 +297,11 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
                                     couleurIndex = couleur,
                                     iconeIndex = icone,
                                     veloStationnaire = veloMaison,
-                                    barreFixe = barreMaison
+                                    barreFixe = barreMaison,
+                                    exercicesExclus = initial?.exercicesExclus ?: emptySet(),
+                                    limites = initial?.limites ?: emptySet(),
+                                    debutCycleMillis = initial?.debutCycleMillis ?: 0L,
+                                    styleMentor = styleMentor
                                 )
                             )
                         }

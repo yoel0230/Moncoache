@@ -3,6 +3,7 @@ package com.leoy.moncoach.ui
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -69,6 +70,7 @@ import com.leoy.moncoach.data.Programme
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
 import com.leoy.moncoach.data.Store
+import com.leoy.moncoach.data.StyleMentor
 import com.leoy.moncoach.data.TrancheAge
 import com.leoy.moncoach.ui.AnneauProgression
 import com.leoy.moncoach.ui.AvatarProfil
@@ -116,10 +118,21 @@ fun EcranProfil(
     onEffacerHistorique: () -> Unit,
     // v4.0 : limites déclarées et restauration d'exclusions
     onLimitesChange: (Set<String>) -> Unit = {},
-    onRestaurerExclusion: (String) -> Unit = {}
+    onRestaurerExclusion: (String) -> Unit = {},
+    // v5.0 : personnalité du Coach-Mentor
+    onStyleMentorChange: (StyleMentor) -> Unit = {}
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val versionNom = remember(context) {
+        try {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "5.0.0"
+        } catch (_: Exception) { "5.0.0" }
+    }
     var confirmeEffacement by remember { mutableStateOf(false) }
     var montreAPropos by remember { mutableStateOf(false) }
+    var montreCalculsMoteur by remember { mutableStateOf(false) }
+    var montreSecuriteAge by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -165,17 +178,61 @@ fun EcranProfil(
         }
         item {
             CarteModerne(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Comment le programme est calculé", fontWeight = FontWeight.Bold, color = VertEnergie)
-                    Text("• Chaque profil a SES calculs : l'âge et le poids d'un profil ne servent jamais à un autre.", fontSize = 13.sp)
-                    Text("• ADULTE (18 ans et +) : séries de base selon objectif et niveau ; âge 40-49 repos +15 s, 50-59 -1 série sur les composés et repos +30 s, 60 ans et + -2 séries, repos +45 s, reps plafonnées. Charge de départ : % du poids corporel selon l'exercice (squat 40 %, développé couché 30 %, soulevé de terre 50 %, épaules 20 %, isolation 5-8 %), ajusté au niveau, arrondi à 2,5 kg.", fontSize = 13.sp)
-                    Text("• ADO (14-17 ans) : mêmes programmes, mais charges prudentes (×0,6 des repères adultes), -1 série, accent technique. La barre reste réservée aux exercices guidés, avec un adulte pas loin.", fontSize = 13.sp)
-                    Text("• JUNIOR (moins de 14 ans) : AUCUN composé lourd à la barre (squat barre, développé couché barre, rowing barre, développé militaire barre, presse à jambes) — remplacés par des équivalents sûrs (goblet léger, pont fessier, pompes adaptées…). 2-3 séries max, 8-15 reps, repos d'au moins 60 s. Charges : poids du corps ou haltère léger (max 10 % du poids corporel), jamais de barre ; sur machine, c'est l'adulte présent qui règle au plus léger. Séance toujours avec un adulte à côté, et des étoiles à gagner !", fontSize = 13.sp)
-                    Text("• Le basculeur « Aujourd'hui : Salle / Sans matériel » de l'Accueil adapte seulement la séance du jour ; le programme habituel du profil reste intact.", fontSize = 13.sp)
-                    Text("• TIMER (v3.1) : chaque exercice démarre avec un chronomètre (pause pendant le repos). Les exercices à durée (planche, suspension, vélo) ont un compte à rebours : planche 20 s junior / 30 s ado / 30-60 s adulte ; suspension 15 s junior / 20 s ado / 30-60 s adulte ; vélo endurance 5 min junior, 10 min ado, 10-20 min adulte ; vélo intervalles en cycles de 30 s vite / 60 s lent. Le temps de chaque exercice est noté dans le résumé de séance.", fontSize = 13.sp)
-                    Text("• VÉLO ET BARRE FIXE (v3.1) : à la salle, tout est inclus. À la maison, coche « Équipements en plus » dans le profil : le vélo et la barre fixe restent alors disponibles même les jours « sans matériel ». La barre fixe ajoute tractions, chin-up, traction négative, suspension et relevé de jambes suspendu aux jours Dos ; le vélo est proposé en échauffement de 5 min sur l'Accueil.", fontSize = 13.sp)
-                    Text("• MOTEUR INTELLIGENT (v4.0) : tes charges et tes reps viennent de TES performances réelles. Si tu atteins le haut de ta fourchette de reps, la charge augmente (+2,5 kg haut du corps, +5 kg bas du corps, jamais plus de +10 %). Deux échecs de suite : on baisse un peu. Ton ressenti après chaque exercice (« trop dur / ça va / trop facile ») ajuste la séance suivante. Cycles de 4 semaines : la 4e est une décharge (volume réduit). Le % du poids du corps ne sert qu'à la toute première séance d'un exercice. Chaque séance explique ses choix.", fontSize = 13.sp)
-                    Text("• AUTOCOLLANTS (v3.1, Junior et Ado) : terminer toutes les séries d'un exercice dans le Coach fait gagner son autocollant. Niveaux : Bronze (1×), Argent (3×), Or (5×), Arc-en-ciel (10×). L'album complet est dans Progrès et ici, dans le profil. Les adultes n'ont pas d'autocollants : records et scores seulement.", fontSize = 13.sp)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Personnalité du Coach-Mentor", fontWeight = FontWeight.Bold, color = VertEnergie)
+                    if (profil.estJunior()) {
+                        Text(
+                            "Mode Junior actif : Capitaine Explorateur veille automatiquement sur tes séances (technique d'abord, encouragements ludiques).",
+                            color = TexteDoux, fontSize = 13.sp
+                        )
+                    } else {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(StyleMentor.values().toList()) { s ->
+                                FilterChip(
+                                    selected = profil.styleMentor == s,
+                                    onClick = { onStyleMentorChange(s) },
+                                    label = { Text(s.label) }
+                                )
+                            }
+                        }
+                        Text(profil.styleMentor.description, color = TexteDoux, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+        item {
+            CarteModerne(modifier = Modifier.fillMaxWidth().clickable { montreCalculsMoteur = !montreCalculsMoteur }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Comment le moteur calcule tes séances", fontWeight = FontWeight.Bold, color = VertEnergie)
+                        Text(if (montreCalculsMoteur) "Masquer" else "Voir", color = TexteDoux, fontSize = 12.5.sp)
+                    }
+                    AnimatedVisibility(visible = montreCalculsMoteur) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("• Double progression : quand tu valides le haut de la fourchette sur toutes tes séries, la charge monte (+2,5 kg haut / +5 kg bas, plafonnée à +10 %).", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Autorégulation : ton ressenti de fin d'exercice ajuste la séance suivante (-5 % et -1 série si trop dur).", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Périodisation : cycles de 4 semaines (semaine 4 en décharge) et rotation des isolations toutes les 5 semaines.", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Check-in Bio-Mentor : adapte en direct le volume, les charges ou les exercices selon ton énergie, ton temps et une gêne articulaire.", fontSize = 13.sp, color = TexteDoux)
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            CarteModerne(modifier = Modifier.fillMaxWidth().clickable { montreSecuriteAge = !montreSecuriteAge }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text("Sécurité par âge, Junior & minuteurs", fontWeight = FontWeight.Bold, color = VertEnergie)
+                        Text(if (montreSecuriteAge) "Masquer" else "Voir", color = TexteDoux, fontSize = 12.5.sp)
+                    }
+                    AnimatedVisibility(visible = montreSecuriteAge) {
+                        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                            Text("• Profils isolés : l'âge et le poids d'un profil ne servent jamais à un autre.", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Junior (< 14 ans) : aucune barre lourde, charges plafonnées à 10 % du poids corporel, supervision adulte, étoiles et autocollants.", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Ado (14-17 ans) : charges prudentes (×0,6) et accent technique.", fontSize = 13.sp, color = TexteDoux)
+                            Text("• Adulte : repères par âge (40+, 50+, 60+) sur le volume et les temps de repos.", fontSize = 13.sp, color = TexteDoux)
+                        }
+                    }
                 }
             }
         }
@@ -212,11 +269,9 @@ fun EcranProfil(
                 }
             }
         }
-        // v3.1 : album d'autocollants dans le profil des Junior/Ado
+        // v3.1 : album d'autocollants virtualisé dans le profil des Junior/Ado
         if (Autocollants.concerne(profil)) {
-            item {
-                GrilleAlbum(profil, autocollants)
-            }
+            sectionAlbum(profil, autocollants)
         }
         item {
             BoutonPrincipal(
@@ -246,7 +301,7 @@ fun EcranProfil(
                 Spacer(Modifier.height(8.dp))
                 CarteModerne(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("MonCoach 4.2.3", fontWeight = FontWeight.Bold, color = VertEnergie)
+                        Text("MonCoach $versionNom", fontWeight = FontWeight.Bold, color = VertEnergie)
                         Text("MonCoach fonctionne 100 % hors-ligne : aucun compte, aucun envoi de données. Chaque profil (parents et enfants) garde ses données séparées, sur l'appareil seulement.", fontSize = 13.sp)
                         Text(
                             "Animations © Gym visual (via ExerciseDB / exercises-dataset) — usage personnel non commercial",

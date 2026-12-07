@@ -120,7 +120,8 @@ object Programme {
      */
     fun generer(p: Profil, equipement: Equipement = p.equipement, historique: List<SeanceFaite> = emptyList()): List<JourProgramme> {
         val s = schema(p)
-        val brut = genererBrut(p, equipement, s)
+        val semaine = Moteur.semainesDepuisDebut(p, historique)
+        val brut = genererBrut(p, equipement, s, semaine)
         // v4.0 : le MOTEUR intelligent ajuste chaque exercice selon l'historique
         // réel (progression, ressenti, décharge) et joint son explication.
         if (historique.isEmpty()) return brut
@@ -129,33 +130,33 @@ object Programme {
         }
     }
 
-    private fun genererBrut(p: Profil, equipement: Equipement, s: Schema): List<JourProgramme> {
+    private fun genererBrut(p: Profil, equipement: Equipement, s: Schema, semaine: Int = 0): List<JourProgramme> {
         return when (p.joursParSemaine) {
             2 -> listOf(
-                jour("Full Body A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.BRAS, Groupe.ABDOS)),
-                jour("Full Body B", p, equipement, s, listOf(Groupe.DOS, Groupe.JAMBES, Groupe.EPAULES, Groupe.PECTORAUX, Groupe.ABDOS))
+                jour("Full Body A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.BRAS, Groupe.ABDOS), semaine),
+                jour("Full Body B", p, equipement, s, listOf(Groupe.DOS, Groupe.JAMBES, Groupe.EPAULES, Groupe.PECTORAUX, Groupe.ABDOS), semaine)
             )
             3 -> if (p.niveau == Niveau.DEBUTANT) listOf(
-                jour("Full Body A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.ABDOS)),
-                jour("Full Body B", p, equipement, s, listOf(Groupe.DOS, Groupe.JAMBES, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Full Body C", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.ABDOS))
+                jour("Full Body A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.DOS, Groupe.ABDOS), semaine),
+                jour("Full Body B", p, equipement, s, listOf(Groupe.DOS, Groupe.JAMBES, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Full Body C", p, equipement, s, listOf(Groupe.JAMBES, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.ABDOS), semaine)
             ) else listOf(
-                jour("Push (Poussée)", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Pull (Tirage)", p, equipement, s, listOf(Groupe.DOS, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Legs (Jambes)", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS))
+                jour("Push (Poussée)", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Pull (Tirage)", p, equipement, s, listOf(Groupe.DOS, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Legs (Jambes)", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS), semaine)
             )
             4 -> listOf(
-                jour("Haut du corps A", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Bas du corps A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS)),
-                jour("Haut du corps B", p, equipement, s, listOf(Groupe.DOS, Groupe.PECTORAUX, Groupe.BRAS, Groupe.EPAULES)),
-                jour("Bas du corps B", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS, Groupe.JAMBES))
+                jour("Haut du corps A", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Bas du corps A", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS), semaine),
+                jour("Haut du corps B", p, equipement, s, listOf(Groupe.DOS, Groupe.PECTORAUX, Groupe.BRAS, Groupe.EPAULES), semaine),
+                jour("Bas du corps B", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS, Groupe.JAMBES), semaine)
             )
             else -> listOf( // 5 jours
-                jour("Push (Poussée)", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Pull (Tirage)", p, equipement, s, listOf(Groupe.DOS, Groupe.DOS, Groupe.BRAS, Groupe.EPAULES)),
-                jour("Legs (Jambes)", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS)),
-                jour("Haut du corps", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS)),
-                jour("Bas du corps", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS, Groupe.JAMBES))
+                jour("Push (Poussée)", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.PECTORAUX, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Pull (Tirage)", p, equipement, s, listOf(Groupe.DOS, Groupe.DOS, Groupe.BRAS, Groupe.EPAULES), semaine),
+                jour("Legs (Jambes)", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS), semaine),
+                jour("Haut du corps", p, equipement, s, listOf(Groupe.PECTORAUX, Groupe.DOS, Groupe.EPAULES, Groupe.BRAS), semaine),
+                jour("Bas du corps", p, equipement, s, listOf(Groupe.JAMBES, Groupe.JAMBES, Groupe.ABDOS, Groupe.JAMBES), semaine)
             )
         }
     }

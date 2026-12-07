@@ -1,0 +1,328 @@
+package com.leoy.moncoach.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import com.leoy.moncoach.data.Autocollant
+import com.leoy.moncoach.data.CheckInJour
+import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.ModeSeance
+import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.SeanceEnCours
+import com.leoy.moncoach.data.SeanceFaite
+import com.leoy.moncoach.data.Store
+import com.leoy.moncoach.data.StyleMentor
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+enum class OngletApp(val label: String) {
+    ACCUEIL("Accueil"),
+    SEANCE("Séance"),
+    EXERCICES("Exercices"),
+    PROGRES("Progrès"),
+    PROFIL("Profil")
+}
+
+data class EtatUiMonCoach(
+    val profils: List<Profil> = emptyList(),
+    val actifId: String? = null,
+    val historique: List<SeanceFaite> = emptyList(),
+    val autocollants: Map<String, Autocollant> = emptyMap(),
+    val familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
+    val modeJour: ModeSeance = ModeSeance.SALLE,
+    val checkInJour: CheckInJour = CheckInJour(),
+    val enCours: SeanceEnCours? = null,
+    val seance: EtatSeance? = null,
+    val onglet: OngletApp = OngletApp.ACCUEIL,
+    val selectionFaite: Boolean = false,
+    val montreSelection: Boolean = false,
+    val enCreation: Boolean = false,
+    val enEdition: Profil? = null
+) {
+    val actif: Profil?
+        get() = profils.firstOrNull { it.id == actifId } ?: profils.firstOrNull()
+}
+
+class MonCoachViewModel(private val store: Store) : ViewModel() {
+
+    private val _ui = MutableStateFlow(chargerEtatInitial())
+    val ui: StateFlow<EtatUiMonCoach> = _ui.asStateFlow()
+
+    private fun chargerEtatInitial(): EtatUiMonCoach {
+        val profils = store.chargerProfils()
+        val actifId = store.idActif()
+        val actif = profils.firstOrNull { it.id == actifId } ?: profils.firstOrNull()
+        val historique = if (actif != null) store.chargerHistorique(actif.id) else emptyList()
+        val autocollants = if (actif != null) store.chargerAutocollants(actif.id) else emptyMap()
+        val modeJour = if (actif != null) store.modeDuJour(actif.id) ?: actif.modeParDefaut() else ModeSeance.SALLE
+        val enCours = if (actif != null) store.chargerEnCours(actif.id) else null
+        val famille = profils.map { it to store.chargerHistorique(it.id) }
+        return EtatUiMonCoach(
+            profils = profils,
+            actifId = actifId,
+            historique = historique,
+            autocollants = autocollants,
+            familleHistoriques = famille,
+            modeJour = modeJour,
+            enCours = enCours
+        )
+    }
+
+    private fun rechargerFamille(profils: List<Profil>): List<Pair<Profil, List<SeanceFaite>>> =
+        profils.map { it to store.chargerHistorique(it.id) }
+
+    fun choisirOnglet(onglet: OngletApp) {
+        _ui.update { it.copy(onglet = onglet) }
+    }
+
+    fun choisirProfil(p: Profil) {
+        store.definirActif(p.id)
+        val hist = store.chargerHistorique(p.id)
+        val stickers = store.chargerAutocollants(p.id)
+        val mode = store.modeDuJour(p.id) ?: p.modeParDefaut()
+        val enCours = store.chargerEnCours(p.id)
+        _ui.update {
+            it.copy(
+                actifId = p.id,
+                historique = hist,
+                autocollants = stickers,
+                modeJour = mode,
+                checkInJour = CheckInJour(),
+                enCours = enCours,
+                seance = null,
+                onglet = OngletApp.ACCUEIL,
+                selectionFaite = true,
+                montreSelection = false
+            )
+        }
+    }
+
+    fun ouvrirCreation(ouvert: Boolean) {
+        _ui.update { it.copy(enCreation = ouvert) }
+    }
+
+    fun ouvrirEdition(profil: Profil?) {
+        _ui.update { it.copy(enEdition = profil) }
+    }
+
+    fun ouvrirSelectionProfils(ouvert: Boolean) {
+        _ui.update { it.copy(montreSelection = ouvert) }
+    }
+
+    fun creerProfil(nouveau: Profil) {
+        val sauve = store.sauverProfil(nouveau)
+        val profils = store.chargerProfils()
+        _ui.update {
+            it.copy(
+                profils = profils,
+                familleHistoriques = rechargerFamille(profils),
+                enCreation = false
+            )
+        }
+        choisirProfil(sauve)
+    }
+
+    fun modifierProfil(maj: Profil) {
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        val actifId = _ui.value.actif?.id
+        _ui.update {
+            it.copy(
+                profils = profils,
+                familleHistoriques = rechargerFamille(profils),
+                enEdition = null,
+                actifId = if (maj.id == actifId) maj.id else it.actifId
+            )
+        }
+    }
+
+    fun completerProfilHeritage(profil: Profil, age: Int, poids: Double) {
+        val maj = profil.copy(age = age, poidsKg = poids)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update {
+            it.copy(
+                profils = profils,
+                familleHistoriques = rechargerFamille(profils),
+                onglet = OngletApp.ACCUEIL
+            )
+        }
+    }
+
+    fun supprimerProfil(p: Profil) {
+        val supprimeActif = p.id == _ui.value.actifId
+        store.supprimerProfil(p.id)
+        val profils = store.chargerProfils()
+        if (supprimeActif) {
+            val nouveauActifId = store.idActif()
+            val nouveauActif = profils.firstOrNull { it.id == nouveauActifId }
+            _ui.update {
+                it.copy(
+                    profils = profils,
+                    familleHistoriques = rechargerFamille(profils),
+                    actifId = nouveauActifId,
+                    historique = nouveauActifId?.let { id -> store.chargerHistorique(id) } ?: emptyList(),
+                    autocollants = nouveauActifId?.let { id -> store.chargerAutocollants(id) } ?: emptyMap(),
+                    modeJour = nouveauActif?.let { a -> store.modeDuJour(a.id) ?: a.modeParDefaut() } ?: ModeSeance.SALLE,
+                    enCours = nouveauActifId?.let { id -> store.chargerEnCours(id) },
+                    seance = null
+                )
+            }
+        } else {
+            _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+        }
+    }
+
+    fun changerModeJour(mode: ModeSeance) {
+        val p = _ui.value.actif ?: return
+        store.sauverModeDuJour(p.id, mode)
+        _ui.update { it.copy(modeJour = mode) }
+    }
+
+    fun majCheckIn(checkIn: CheckInJour) {
+        _ui.update { it.copy(checkInJour = checkIn) }
+    }
+
+    fun demarrerSeance(jour: JourProgramme) {
+        val p = _ui.value.actif ?: return
+        store.effacerEnCours(p.id)
+        val etat = EtatSeance(jour)
+        etat.autocollants = _ui.value.autocollants
+        if (jour.exercices.isNotEmpty()) {
+            etat.reps = jour.exercices.first().repsCible
+            etat.poids = jour.exercices.first().chargeSuggereeKg ?: 0.0
+        }
+        _ui.update {
+            it.copy(
+                enCours = null,
+                seance = etat,
+                onglet = OngletApp.SEANCE
+            )
+        }
+    }
+
+    fun reprendreSeance(jourEnCours: JourProgramme?) {
+        val p = _ui.value.actif ?: return
+        val snap = _ui.value.enCours
+        val etat = if (snap != null && jourEnCours != null) EtatSeance.restaurer(jourEnCours, snap, p) else null
+        if (etat == null) {
+            store.effacerEnCours(p.id)
+            _ui.update { it.copy(enCours = null) }
+        } else {
+            etat.autocollants = _ui.value.autocollants
+            _ui.update {
+                it.copy(
+                    seance = etat,
+                    onglet = OngletApp.SEANCE
+                )
+            }
+        }
+    }
+
+    fun abandonnerEnCours() {
+        val p = _ui.value.actif ?: return
+        store.effacerEnCours(p.id)
+        _ui.update { it.copy(enCours = null) }
+    }
+
+    fun terminerSeance(faite: SeanceFaite) {
+        val p = _ui.value.actif ?: return
+        // Initialise debutCycleMillis au premier entraînement si 0
+        if (p.debutCycleMillis == 0L) {
+            store.sauverProfil(p.copy(debutCycleMillis = faite.dateMillis))
+        }
+        store.ajouterSeance(p.id, faite)
+        store.effacerEnCours(p.id)
+        val profils = store.chargerProfils()
+        val hist = store.chargerHistorique(p.id)
+        _ui.update {
+            it.copy(
+                profils = profils,
+                historique = hist,
+                familleHistoriques = rechargerFamille(profils),
+                enCours = null,
+                seance = null,
+                checkInJour = CheckInJour(),
+                onglet = OngletApp.ACCUEIL
+            )
+        }
+    }
+
+    fun abandonnerSeanceActive() {
+        val p = _ui.value.actif ?: return
+        store.effacerEnCours(p.id)
+        _ui.update { it.copy(enCours = null, seance = null) }
+    }
+
+    fun mettreEnPauseSeance() {
+        val p = _ui.value.actif ?: return
+        val enCours = store.chargerEnCours(p.id)
+        _ui.update { it.copy(enCours = enCours, seance = null, onglet = OngletApp.ACCUEIL) }
+    }
+
+    fun sauverInstantane(snap: SeanceEnCours) {
+        val p = _ui.value.actif ?: return
+        store.sauverEnCours(p.id, snap)
+    }
+
+    fun majAutocollants(nouvelle: Map<String, Autocollant>) {
+        val p = _ui.value.actif ?: return
+        store.sauverAutocollants(p.id, nouvelle)
+        _ui.update { it.copy(autocollants = nouvelle) }
+    }
+
+    fun exclureExercice(exoId: String) {
+        val p = _ui.value.actif ?: return
+        val maj = p.copy(exercicesExclus = p.exercicesExclus + exoId)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun restaurerExclusion(exoId: String) {
+        val p = _ui.value.actif ?: return
+        val maj = p.copy(exercicesExclus = p.exercicesExclus - exoId)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun majLimites(nouvelles: Set<String>) {
+        val p = _ui.value.actif ?: return
+        val maj = p.copy(limites = nouvelles)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun majStyleMentor(style: StyleMentor) {
+        val p = _ui.value.actif ?: return
+        val maj = p.copy(styleMentor = style)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun effacerHistorique() {
+        val p = _ui.value.actif ?: return
+        store.effacerHistorique(p.id)
+        _ui.update {
+            it.copy(
+                historique = emptyList(),
+                familleHistoriques = rechargerFamille(it.profils)
+            )
+        }
+    }
+}
+
+class MonCoachViewModelFactory(private val store: Store) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(MonCoachViewModel::class.java)) {
+            return MonCoachViewModel(store) as T
+        }
+        throw IllegalArgumentException("Classe ViewModel inconnue : ${modelClass.name}")
+    }
+}

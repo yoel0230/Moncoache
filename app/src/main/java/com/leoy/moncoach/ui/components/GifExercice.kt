@@ -60,24 +60,27 @@ private sealed interface GifCharge {
 }
 
 private fun chargerGif(context: Context, asset: String): GifCharge {
-    val flux: InputStream = try {
-        context.assets.open(asset)
-    } catch (e: Exception) {
-        return GifCharge.Absent
-    }
     return try {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val source = ImageDecoder.createSource(flux.readBytes())
-            val d = ImageDecoder.decodeDrawable(source)
+            val d = try {
+                val source = ImageDecoder.createSource(context.assets, asset)
+                ImageDecoder.decodeDrawable(source)
+            } catch (_: Exception) {
+                context.assets.open(asset).use { flux ->
+                    ImageDecoder.decodeDrawable(ImageDecoder.createSource(flux.readBytes()))
+                }
+            }
             if (d is AnimatedImageDrawable) {
                 d.repeatCount = AnimatedImageDrawable.REPEAT_INFINITE
                 GifCharge.Anime(d)
             } else GifCharge.Absent
         } else {
-            val m = Movie.decodeStream(flux)
-            if (m != null) GifCharge.Film(m) else GifCharge.Absent
+            context.assets.open(asset).use { flux ->
+                val m = Movie.decodeStream(flux)
+                if (m != null) GifCharge.Film(m) else GifCharge.Absent
+            }
         }
-    } catch (e: Exception) {
+    } catch (_: Exception) {
         GifCharge.Absent
     }
 }

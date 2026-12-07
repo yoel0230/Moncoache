@@ -19,11 +19,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Home
@@ -45,11 +48,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.Anatomie
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Besoin
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Conseils
+import com.leoy.moncoach.data.Dates
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.NiveauAutocollant
 import com.leoy.moncoach.data.Profil
@@ -58,6 +63,7 @@ import com.leoy.moncoach.data.Exercice
 import com.leoy.moncoach.data.Groupe
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
+import com.leoy.moncoach.data.Tribu
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -135,20 +141,19 @@ fun EcranProgres(
             }
         }
 
-        // ---- v3.1 : album d'autocollants (Junior et Ado) ----
+        // ---- v3.1 : album d'autocollants virtualisé (Junior et Ado) ----
         if (Autocollants.concerne(profilActif)) {
-            item {
-                GrilleAlbum(profilActif, autocollants)
-            }
+            sectionAlbum(profilActif, autocollants)
         }
 
-        // ---- Tableau de famille : la RÉGULARITÉ seulement (séances, streak) ;
-        //      étoiles pour les moins de 18 ans, volume pour les adultes.
-        //      Jamais les charges des enfants. ----
+        // ---- Tableau de famille : Quête coopérative + régularité seulement ----
         if (famille.size >= 2) {
             item {
-                Text("Famille", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
-                Text("Qui garde le rythme ? On compare les séances et la régularité, pas les charges.", color = TexteDoux, fontSize = 12.sp)
+                Text("Tribu & Famille", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                Text("On additionne nos séances pour la quête commune — jamais les charges des enfants.", color = TexteDoux, fontSize = 12.sp)
+            }
+            item {
+                CarteQueteTribu(Tribu.queteSemaine(famille))
             }
             items(famille, key = { it.first.id }) { (membre, histMembre) ->
                 CarteModerne(modifier = Modifier.fillMaxWidth()) {
@@ -258,10 +263,80 @@ fun couleurNiveauAutocollant(n: NiveauAutocollant?): androidx.compose.ui.graphic
 }
 
 /**
- * v3.1 — « Mon album d'autocollants » : grille de tous les autocollants que le
- * profil peut gagner. Gagnés = GIF en couleur, niveau et compteur ; non gagnés =
- * silhouette grisée avec le nom de l'exercice à faire. Trophée spécial si la
- * collection est complète. Utilisé dans Progrès et dans le Profil junior/ado.
+ * v5.0 — Album d'autocollants virtualisé directement dans le LazyColumn
+ * (évite d'instancier ~70 AndroidView GIFs simultanément).
+ */
+fun LazyListScope.sectionAlbum(profil: Profil, collection: Map<String, Autocollant>) {
+    val possibles = Autocollants.album(profil)
+    val gagnes = Autocollants.nbGagnes(collection)
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(IconeTrophee, contentDescription = "Album", tint = OrangeAccent)
+                Text("Mon album d'autocollants", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+            }
+            Text(
+                "$gagnes / ${possibles.size} autocollants — termine un exercice au complet dans le Coach pour gagner le sien !",
+                color = TexteDoux, fontSize = 13.sp
+            )
+            if (Autocollants.collectionComplete(collection, profil)) {
+                CarteModerne(modifier = Modifier.fillMaxWidth(), couleur = Surface2) {
+                    Row(
+                        Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(IconeTrophee, contentDescription = "Trophée", tint = OrangeAccent, modifier = Modifier.padding(2.dp))
+                        Column {
+                            Text("COLLECTION COMPLÈTE !", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = OrangeAccent)
+                            Text("Tu as gagné tous les autocollants au moins en Bronze. Champion !", color = TexteDoux, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    items(possibles.chunked(3), key = { rangee -> rangee.joinToString("|") { it.id } }) { rangee ->
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            rangee.forEach { e ->
+                val a = collection[e.id]
+                val niveau = NiveauAutocollant.pour(a?.compteur ?: 0)
+                CarteModerne(modifier = Modifier.weight(1f)) {
+                    Column(Modifier.padding(8.dp)) {
+                        Box(if (a == null) Modifier.alpha(0.30f) else Modifier) {
+                            GifExercice(e, modifier = Modifier.fillMaxWidth(), compact = true)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(e.nom, fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 2)
+                        Spacer(Modifier.height(4.dp))
+                        if (a != null && niveau != null) {
+                            Text(
+                                "${niveau.label} · ×${a.compteur}",
+                                fontWeight = FontWeight.ExtraBold, fontSize = 12.sp,
+                                color = couleurNiveauAutocollant(niveau)
+                            )
+                            val prochain = NiveauAutocollant.prochainSeuil(a.compteur)
+                            Text(
+                                if (prochain != null) "Plus que ${prochain - a.compteur} pour monter" else "Niveau max !",
+                                color = TexteDoux, fontSize = 10.sp
+                            )
+                        } else {
+                            Text("À gagner", fontWeight = FontWeight.Bold, fontSize = 12.sp, color = TexteDoux)
+                            Text("Termine cet exercice !", color = TexteDoux, fontSize = 10.sp)
+                        }
+                    }
+                }
+            }
+            repeat(3 - rangee.size) { Spacer(Modifier.weight(1f)) }
+        }
+    }
+}
+
+/**
+ * v3.1 — « Mon album d'autocollants » (conservé pour compatibilité).
  */
 @Composable
 fun GrilleAlbum(profil: Profil, collection: Map<String, Autocollant>) {
@@ -371,14 +446,27 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
         }
         CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // v4.2 (maquette) : « {Exercice} · force estimée » à gauche,
-                // « 1RM estimé » en tertiaire à droite.
+                // v5.0 : sélecteur compact d'exercice (« Changer ⇄ ») sans déborder sur la largeur
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "${Bibliotheque.nomOuInconnu(choix)} · force estimée",
                         style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f)
                     )
-                    Text("1RM estimé", color = TexteTertiaire, fontSize = 12.5.sp)
+                    if (exosAvecCharge.size > 1) {
+                        Box(
+                            Modifier.clip(CircleShape).background(Surface2)
+                                .border(1.dp, BordureFine, CircleShape)
+                                .clickable {
+                                    val idx = exosAvecCharge.indexOf(choix)
+                                    choix = exosAvecCharge[(idx + 1) % exosAvecCharge.size]
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text("Changer ⇄", color = VertEnergie, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    } else {
+                        Text("1RM estimé", color = TexteTertiaire, fontSize = 12.5.sp)
+                    }
                 }
                 // v4.2.1 (captures vs prototype) : la rangée de puces de
                 // choix d'exercice n'existe pas dans le prototype — elle
@@ -525,52 +613,59 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
         Spacer(Modifier.height(12.dp))
     }
 
-    // ---------- Carte régularité : 4 semaines, carrés de 22 dp ----------
-    val joursEpoch = historique.map {
-        val cal = java.util.Calendar.getInstance(); cal.timeInMillis = it.dateMillis
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-        cal.timeInMillis / jourMs
-    }.groupingBy { it }.eachCount()
-    val aujourdhuiEpoch = run {
-        val cal = java.util.Calendar.getInstance()
-        cal.set(java.util.Calendar.HOUR_OF_DAY, 0); cal.set(java.util.Calendar.MINUTE, 0)
-        cal.set(java.util.Calendar.SECOND, 0); cal.set(java.util.Calendar.MILLISECOND, 0)
-        cal.timeInMillis / jourMs
-    }
+    // ---------- Jumeau Anatomique & Équilibre Postural (v5.0) ----------
+    CarteJumeauAnatomique(
+        fraicheur = Anatomie.fraicheurParGroupe(historique, maintenant),
+        volumeEffectif = Anatomie.volumeEffectifSemaine(historique, maintenant),
+        equilibre = Anatomie.equilibrePostural(historique, maintenant),
+        historique = historique
+    )
+    Spacer(Modifier.height(12.dp))
+
+    // ---------- Carte régularité unifiée (4 sem. / 12 sem.) ----------
+    val joursEpoch = historique.map { Dates.jourEpochLocal(it.dateMillis) }.groupingBy { it }.eachCount()
+    val aujourdhuiEpoch = Dates.jourEpochLocal(maintenant)
     val seances4Semaines = historique.count { it.dateMillis >= maintenant - 28 * jourMs }
-    // v4.2 (maquette) : à GAUCHE le gros compteur, à DROITE la grille
-    // 4 semaines × 7 jours alignée LUNDI → DIMANCHE (la v4.1 alignait les
-    // rangées sur aujourd'hui et mettait le total en dessous).
-    val lundiEpoch = run {
-        val cal = java.util.Calendar.getInstance()
-        val depuisLundi = (cal.get(java.util.Calendar.DAY_OF_WEEK) + 5) % 7
-        aujourdhuiEpoch - depuisLundi
-    }
+    val lundiEpoch = Dates.jourEpochLocal(Dates.debutSemaineLundiMillis(maintenant))
+    var vue12Semaines by remember { mutableStateOf(false) }
+
     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            Modifier.padding(16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            Column {
-                Text("$seances4Semaines", style = styleGrosChiffre(44), color = TextePrincipal)
-                Text("séances en 4 semaines", color = TexteDoux, fontSize = 13.sp)
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("$seances4Semaines", style = styleGrosChiffre(44), color = TextePrincipal)
+                    Text("séances en 4 semaines", color = TexteDoux, fontSize = 13.sp)
+                }
+                Box(
+                    Modifier.clip(CircleShape).background(Surface2)
+                        .border(1.dp, BordureFine, CircleShape)
+                        .clickable { vue12Semaines = !vue12Semaines }
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        if (vue12Semaines) "Vue 4 sem." else "Vue 12 sem.",
+                        color = VertEnergie, fontSize = 12.sp, fontWeight = FontWeight.Bold
+                    )
+                }
             }
+            val nbSemaines = if (vue12Semaines) 11 else 3
             Column(
-                Modifier.weight(1f),
+                Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(5.dp),
                 horizontalAlignment = Alignment.End
             ) {
-                for (semaine in 3 downTo 0) {
+                for (semaine in nbSemaines downTo 0) {
                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         for (jour in 0..6) {
                             val epoch = lundiEpoch - semaine * 7 + jour
                             val nb = joursEpoch[epoch] ?: 0
-                            val formeCarre = androidx.compose.foundation.shape.RoundedCornerShape(6.dp)
+                            val formeCarre = RoundedCornerShape(6.dp)
                             when {
                                 epoch > aujourdhuiEpoch -> {
-                                    // Jour futur : carré en POINTILLÉ.
                                     Box(Modifier.size(22.dp)) {
                                         Canvas(Modifier.fillMaxSize()) {
                                             drawRoundRect(
@@ -624,33 +719,6 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
             Text("Cette semaine vs la précédente", style = MaterialTheme.typography.titleSmall)
             Text("Séances : $nbCetteSemaine vs $nbSemainePrec", fontSize = 14.sp)
             Text("Volume : ${"%.0f".format(volCetteSemaine)} kg vs ${"%.0f".format(volSemainePrec)} kg ${ecart(volCetteSemaine, volSemainePrec)}", fontSize = 14.sp)
-        }
-    }
-    Spacer(Modifier.height(12.dp))
-
-    // ---------- Heatmap 12 semaines (v4.0, conservée) ----------
-    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Régularité — 12 dernières semaines", style = MaterialTheme.typography.titleSmall)
-            for (semaine in 11 downTo 0) {
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (jour in 6 downTo 0) {
-                        val epoch = aujourdhuiEpoch - (semaine * 7 + jour)
-                        val nb = joursEpoch[epoch] ?: 0
-                        Box(
-                            Modifier.size(18.dp).clip(androidx.compose.foundation.shape.RoundedCornerShape(4.dp))
-                                .background(
-                                    when {
-                                        nb >= 2 -> AccentAplat
-                                        nb == 1 -> VertEnergie.copy(alpha = 0.45f)
-                                        else -> Surface2
-                                    }
-                                )
-                        )
-                    }
-                    Text(if (semaine == 0) "cette semaine" else "il y a $semaine sem.", fontSize = 11.sp, color = TexteDoux)
-                }
-            }
         }
     }
 }

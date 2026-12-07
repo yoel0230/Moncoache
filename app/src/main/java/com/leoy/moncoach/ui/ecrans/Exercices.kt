@@ -1,11 +1,14 @@
 package com.leoy.moncoach.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,12 +40,14 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.Anatomie
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Besoin
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Durees
+import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.NiveauAutocollant
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Equipement
@@ -125,6 +130,29 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
                 )
             }
             Spacer(Modifier.height(10.dp))
+            // Muscles sollicités (primaire + secondaires)
+            val contribs = remember(e.id) { Anatomie.contributions(e) }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                contribs.forEach { c ->
+                    Pastille(
+                        texte = if (c.facteur >= 0.99) "${c.groupe.label} (Principal)" else "${c.groupe.label} (${(c.facteur * 100).toInt()}%)",
+                        couleur = if (c.facteur >= 0.99) VertEnergie else TexteDoux
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val tempoExo = remember(e.id, profil.objectif) { Mentor.tempoPour(e, profil.objectif) }
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        if (e.aDuree) "Respiration & Mentor" else "Tempo ${tempoExo.code()} · Conseil du Mentor",
+                        fontWeight = FontWeight.Bold, color = VertEnergie, fontSize = 14.sp
+                    )
+                    Text(tempoExo.souffle, fontSize = 13.5.sp, color = TexteDoux)
+                    Text("Astuce : ${tempoExo.pepite}", fontSize = 13.5.sp, color = TextePrincipal, fontWeight = FontWeight.Medium)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
             Text("Exécution", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
             Spacer(Modifier.height(4.dp))
             e.instructions.forEachIndexed { i, etape ->
@@ -161,6 +189,8 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
         return
     }
 
+    var filtresAvances by remember { mutableStateOf(false) }
+
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Bibliothèque", style = MaterialTheme.typography.headlineLarge)
         Text(
@@ -177,30 +207,16 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
             label = { Text("Rechercher un exercice") }, modifier = Modifier.fillMaxWidth(), singleLine = true
         )
         Spacer(Modifier.height(8.dp))
-        // Filtre de lieu : Tous / Salle / Sans matériel
         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
-                FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = lieuFiltre == null, onClick = { lieuFiltre = null }, label = { Text("Tous") })
-            }
-            item {
+                val nbFiltresActifs = (if (lieuFiltre != null) 1 else 0) + (if (typeFiltre != null) 1 else 0)
                 FilterChip(
-                    selected = lieuFiltre == com.leoy.moncoach.data.ModeSeance.SALLE,
-                    onClick = { lieuFiltre = com.leoy.moncoach.data.ModeSeance.SALLE },
-                    label = { Text("Salle") },
-                    leadingIcon = { Icon(IconeHaltere, contentDescription = null, modifier = Modifier.padding(end = 2.dp)) }
+                    colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent),
+                    selected = filtresAvances || nbFiltresActifs > 0,
+                    onClick = { filtresAvances = !filtresAvances },
+                    label = { Text(if (nbFiltresActifs > 0) "Filtres ($nbFiltresActifs)" else "Filtres") }
                 )
             }
-            item {
-                FilterChip(
-                    selected = lieuFiltre == com.leoy.moncoach.data.ModeSeance.SANS_MATERIEL,
-                    onClick = { lieuFiltre = com.leoy.moncoach.data.ModeSeance.SANS_MATERIEL },
-                    label = { Text("Sans matériel") },
-                    leadingIcon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.padding(end = 2.dp)) }
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item {
                 FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = groupeFiltre == null, onClick = { groupeFiltre = null }, label = { Text("Tous") })
             }
@@ -208,11 +224,35 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
                 FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = groupeFiltre == g, onClick = { groupeFiltre = if (groupeFiltre == g) null else g }, label = { Text(g.label) })
             }
         }
-        Spacer(Modifier.height(8.dp))
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == null, onClick = { typeFiltre = null }, label = { Text("Tous types") }) }
-            item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == true, onClick = { typeFiltre = true }, label = { Text("Composés") }) }
-            item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == false, onClick = { typeFiltre = false }, label = { Text("Isolation") }) }
+        AnimatedVisibility(visible = filtresAvances) {
+            Column(Modifier.padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item {
+                        FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = lieuFiltre == null, onClick = { lieuFiltre = null }, label = { Text("Tous lieux") })
+                    }
+                    item {
+                        FilterChip(
+                            selected = lieuFiltre == com.leoy.moncoach.data.ModeSeance.SALLE,
+                            onClick = { lieuFiltre = com.leoy.moncoach.data.ModeSeance.SALLE },
+                            label = { Text("Salle") },
+                            leadingIcon = { Icon(IconeHaltere, contentDescription = null, modifier = Modifier.padding(end = 2.dp)) }
+                        )
+                    }
+                    item {
+                        FilterChip(
+                            selected = lieuFiltre == com.leoy.moncoach.data.ModeSeance.SANS_MATERIEL,
+                            onClick = { lieuFiltre = com.leoy.moncoach.data.ModeSeance.SANS_MATERIEL },
+                            label = { Text("Sans matériel") },
+                            leadingIcon = { Icon(Icons.Filled.Home, contentDescription = null, modifier = Modifier.padding(end = 2.dp)) }
+                        )
+                    }
+                }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == null, onClick = { typeFiltre = null }, label = { Text("Tous types") }) }
+                    item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == true, onClick = { typeFiltre = true }, label = { Text("Composés") }) }
+                    item { FilterChip(colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(selectedContainerColor = AccentAplat, selectedLabelColor = TexteSurAccent, selectedLeadingIconColor = TexteSurAccent), selected = typeFiltre == false, onClick = { typeFiltre = false }, label = { Text("Isolation") }) }
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         if (liste.isEmpty()) {

@@ -37,10 +37,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.Conseils
+import com.leoy.moncoach.data.Dates
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeSeance
 import com.leoy.moncoach.data.Moteur
 import com.leoy.moncoach.data.Profil
@@ -69,13 +72,7 @@ internal fun pastilleAjustement(explication: String): Pair<String, Color> {
     return "Adapté" to VertEnergie
 }
 
-internal fun jourEpoch(millis: Long): Long {
-    val cal = Calendar.getInstance()
-    cal.timeInMillis = millis
-    cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
-    cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
-    return cal.timeInMillis / 86_400_000L
-}
+internal fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
 
 /** Basculeur du mode du jour, restylé v4.1 sur la BarreSegmentee commune. */
 @Composable
@@ -157,25 +154,17 @@ fun EcranAccueil(
     enCours: SeanceEnCours? = null,
     jourEnCours: JourProgramme? = null,
     onReprendre: () -> Unit = {},
-    onAbandonnerEnCours: () -> Unit = {}
+    onAbandonnerEnCours: () -> Unit = {},
+    // v5.0 : check-in bio-mentor (forme, temps dispo, raideur passagère)
+    checkIn: CheckInJour = CheckInJour(),
+    onCheckInChange: (CheckInJour) -> Unit = {}
 ) {
     // Logique inchangée (v4.0) : repos calendaire + séances manquées →
     // prochaine séance LOGIQUE de la rotation, jamais d'empilement.
     val indexAujourdhui = Programme.indexJourAujourdhui(profil) ?: Programme.indexJourSuggere(profil, historique)
-    // v4.2.1 — Lundi EXPLICITE (recul de (jour+5)%7 jours) : l'ancien
-    // set(DAY_OF_WEEK, MONDAY) dépend du premier jour de semaine de la
-    // locale — au Canada la semaine commence le DIMANCHE, donc le dimanche
-    // le « lundi » calculé tombait le LENDEMAIN : bandeau semaine
-    // entièrement « futur » et compteur « 0 sur N » (vu sur les captures
-    // Robolectric). Le compteur est calculé ici, dans l'écran, à partir
-    // de ce lundi explicite (Stats.seancesCetteSemaine, dans data/, garde
-    // son comportement pour ses autres écrans).
-    val lundi = Calendar.getInstance().apply {
-        val recul = (get(Calendar.DAY_OF_WEEK) + 5) % 7
-        add(Calendar.DAY_OF_YEAR, -recul)
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-    val seancesSemaine = historique.count { it.dateMillis >= lundi.timeInMillis }
+    val debutSemaineMillis = Dates.debutSemaineLundiMillis()
+    val seancesSemaine = historique.count { it.dateMillis >= debutSemaineMillis }
+    val lundiEpochSemaine = Dates.jourEpochLocal(debutSemaineMillis)
     val fractionSemaine = if (profil.joursParSemaine == 0) 0f else seancesSemaine.toFloat() / profil.joursParSemaine
     val streak = Stats.streakJours(historique)
     val volumeTotal = historique.sumOf { it.volumeKg }
@@ -264,7 +253,7 @@ fun EcranAccueil(
                         Spacer(Modifier.height(10.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             for (i in 0..6) {
-                                val epochJour = jourEpoch(lundi.timeInMillis + i * 86_400_000L)
+                                val epochJour = lundiEpochSemaine + i
                                 JourSemaine(
                                     initiale = initiales[i],
                                     fait = epochJour in joursFaits,
@@ -316,7 +305,7 @@ fun EcranAccueil(
 
         // ---------- GRANDE CARTE Séance du jour : aplat accent, texte sombre ----------
         if (indexAujourdhui != null && indexAujourdhui < programme.size) {
-            val jour = programme[indexAujourdhui]
+            val (jour, noteBioMentor) = Mentor.adapterSeance(programme[indexAujourdhui], checkIn, profil, equipementJour)
             val dureeEstimeeMin = (jour.exercices.sumOf { it.series * (it.reposSec + 40) } / 60).coerceAtLeast(10)
             val totalSeries = jour.exercices.sumOf { it.series }
             val muscles = jour.exercices.map { Bibliotheque.parId(it.exerciceId).groupe.label }.distinct()
@@ -447,6 +436,16 @@ fun EcranAccueil(
                     }
                 }
             }
+            // ---------- Check-in Bio-Mentor (v5.0) ----------
+            item {
+                EntreeCascade(6) {
+                    CarteCheckInBioMentor(
+                        checkIn = checkIn,
+                        onChange = onCheckInChange,
+                        noteAdaptation = noteBioMentor
+                    )
+                }
+            }
         } else {
             item {
                 EntreeCascade(4) {
@@ -569,7 +568,12 @@ fun CarteJour(jour: JourProgramme, profil: Profil, onDemarrer: () -> Unit) {
                 Text(jour.nom, style = MaterialTheme.typography.titleMedium)
                 jour.exercices.forEach { plan ->
                     val exo = Bibliotheque.parId(plan.exerciceId)
-                    Text("${exo.nom} — ${plan.series} × ${plan.repsLabel} — ${Conseils.chargeLabel(exo, profil)}", fontSize = 12.5.sp, color = TexteDoux)
+                    val chargeTxt = when {
+                        plan.dureeCibleSec != null -> "Durée"
+                        plan.chargeSuggereeKg != null -> "${fmtKg(plan.chargeSuggereeKg)} kg" + if (profil.estJunior()) " (léger)" else ""
+                        else -> Conseils.chargeLabel(exo, profil)
+                    }
+                    Text("${exo.nom} — ${plan.series} × ${plan.repsLabel} — $chargeTxt", fontSize = 12.5.sp, color = TexteDoux)
                 }
                 Spacer(Modifier.height(4.dp))
                 Text("Touche pour démarrer", fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = VertEnergie)

@@ -4,6 +4,7 @@ import android.content.Context
 import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.Build
+import android.os.SystemClock
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.animation.core.LinearEasing
@@ -66,8 +67,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.leoy.moncoach.data.Besoin
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Conseils
+import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.ExercicePlan
@@ -183,11 +186,10 @@ internal fun planRemplace(plan: ExercicePlan, alt: com.leoy.moncoach.data.Exerci
     )
 }
 
-private fun alerterFinRepos(context: Context) {
+private fun alerterFinRepos(context: Context, toneGenerator: ToneGenerator? = null) {
     try {
-        val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100)
-        tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
-    } catch (e: Exception) { /* pas de son possible : la vibration suffit */ }
+        toneGenerator?.startTone(ToneGenerator.TONE_PROP_BEEP2, 700)
+    } catch (_: Exception) { /* pas de son possible : la vibration suffit */ }
     try {
         val vib = context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -195,7 +197,7 @@ private fun alerterFinRepos(context: Context) {
         } else {
             @Suppress("DEPRECATION") vib?.vibrate(400)
         }
-    } catch (e: Exception) { }
+    } catch (_: Exception) { }
 }
 
 /**
@@ -249,6 +251,15 @@ fun EcranCoach(
     onInstantane: (SeanceEnCours) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val palette = MonCoachPalette
+    val toneGenerator = remember {
+        try { ToneGenerator(AudioManager.STREAM_NOTIFICATION, 100) } catch (_: Exception) { null }
+    }
+    androidx.compose.runtime.DisposableEffect(toneGenerator) {
+        onDispose {
+            try { toneGenerator?.release() } catch (_: Exception) { }
+        }
+    }
 
     // v4.0 : écran ALLUMÉ pendant toute la séance (on ne touche pas son
     // téléphone les mains moites pour le rallumer entre deux séries).
@@ -259,25 +270,44 @@ fun EcranCoach(
     }
     val haptique = androidx.compose.ui.platform.LocalHapticFeedback.current
 
-    // v4.1 : chrono de séance affiché dans la barre du haut.
-    var secondesSeance by remember { mutableStateOf(((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0)) }
-    LaunchedEffect(Unit) { while (true) { delay(1000); secondesSeance += 1 } }
+    // v5.0 : chrono de séance basé sur l'horodatage réel (aucune dérive en arrière-plan).
+    var secondesSeance by remember(etat.debutMillis) {
+        mutableStateOf(((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0))
+    }
+    LaunchedEffect(etat.debutMillis) {
+        while (true) {
+            secondesSeance = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0)
+            delay(500)
+        }
+    }
 
-    // Compte à rebours du repos — v3.1.1 : EN PAUSE pendant une célébration
-    // d'autocollant (en v3.1.0 il continuait de tourner et « volait » la fin
-    // d'exercice à l'enfant). La transition étant de toute façon différée, le
-    // repos ne démarre normalement qu'après « Continuer » ; ce garde est une
-    // deuxième sécurité.
-    LaunchedEffect(etat.reposRestant, etat.celebration == null) {
-        val r = etat.reposRestant
-        if (etat.celebration != null) {
-            // Célébration affichée : le repos attend, sans décrémenter.
-        } else if (r != null && r > 0) {
-            delay(1000)
-            etat.reposRestant = r - 1
-        } else if (r == 0) {
-            alerterFinRepos(context)
-            etat.reposRestant = null
+    // Compte à rebours monotone du repos (survive aux mises en arrière-plan).
+    var dernierReposProgramme by remember { mutableStateOf<Int?>(null) }
+    var finReposElapsedMs by remember { mutableStateOf(0L) }
+    LaunchedEffect(etat.reposRestant != null, etat.celebration == null) {
+        if (etat.reposRestant == null || etat.celebration != null) {
+            dernierReposProgramme = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val actuel = etat.reposRestant ?: break
+            val maintenant = SystemClock.elapsedRealtime()
+            if (dernierReposProgramme == null || actuel != dernierReposProgramme) {
+                finReposElapsedMs = maintenant + actuel * 1000L
+                dernierReposProgramme = actuel
+            }
+            val restant = ((finReposElapsedMs - maintenant + 999L) / 1000L).toInt().coerceAtLeast(0)
+            if (restant != actuel) {
+                dernierReposProgramme = restant
+                etat.reposRestant = restant
+            }
+            if (restant <= 0) {
+                alerterFinRepos(context, toneGenerator)
+                dernierReposProgramme = null
+                etat.reposRestant = null
+                break
+            }
+            delay(250)
         }
     }
 
@@ -413,6 +443,41 @@ fun EcranCoach(
                         BoutonSecondaire(texte = "+15 s", onClick = { etat.reposRestant = repos + 15; etat.reposTotal += 15 })
                         BoutonPrincipal(texte = "Passer", onClick = { etat.reposRestant = null }, hauteur = 52.dp)
                     }
+                    if (etat.indexExo < etat.plans.size) {
+                        val planAct = etat.planActuel()
+                        val exoAct = Bibliotheque.parId(planAct.exerciceId)
+                        Spacer(Modifier.height(12.dp))
+                        // Cohérence cardiaque + pépite du mentor pendant le repos actif
+                        val souffleCycle = ((repos % 10) < 4)
+                        Box(
+                            Modifier.fillMaxWidth()
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                .background(palette.surface2)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(
+                                        if (souffleCycle) "Inspire doucement (4 s)..." else "Expire longuement (6 s)...",
+                                        color = if (souffleCycle) palette.bleuInfo else palette.vertEnergie,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 12.5.sp
+                                    )
+                                    Text(
+                                        "À suivre : S${etat.indexSerie + 1}/${planAct.series}",
+                                        color = palette.texteTertiaire,
+                                        fontSize = 12.sp,
+                                        style = StyleTabulaire
+                                    )
+                                }
+                                Text(
+                                    Mentor.citationRepos(exoAct, Mentor.styleEffectif(profil)),
+                                    color = palette.texteDoux,
+                                    fontSize = 12.5.sp
+                                )
+                            }
+                        }
+                    }
                 }
             }
             Spacer(Modifier.height(16.dp))
@@ -424,51 +489,143 @@ fun EcranCoach(
         // l'exercice juste sous les segments de progression).
 
         if (etat.indexExo >= etat.plans.size) {
-            // ---- Fin de séance ----
-            val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt()
+            // ---- Fin de séance : Debrief Mentor (compatible thème clair & sombre) ----
+            val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
             val volume = etat.logs.sumOf { it.reps * it.poidsKg }
-            Box(Modifier.fillMaxWidth().background(DegradeHeros, androidx.compose.foundation.shape.RoundedCornerShape(22.dp)).padding(22.dp)) {
-                Column {
-                    Text("Séance terminée, bravo !", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = Color.White)
-                    Spacer(Modifier.height(10.dp))
-                    Text("Durée : ${duree / 60} min ${duree % 60} s", color = Color.White, fontSize = 16.sp)
-                    Text("Volume total : ${"%.0f".format(volume)} kg", color = Color.White, fontSize = 16.sp)
-                    Text("Séries : ${etat.logs.size} — Exercices : ${etat.logs.map { it.exerciceId }.distinct().size}", color = Color.White, fontSize = 16.sp)
-                    // v3.1 : temps passé par exercice (chrono du Coach)
-                    if (etat.dureesExo.isNotEmpty()) {
-                        Spacer(Modifier.height(6.dp))
-                        Text("Temps par exercice :", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        etat.dureesExo.entries.forEach { (id, sec) ->
-                            Text("• ${Bibliotheque.nomOuInconnu(id)} : ${com.leoy.moncoach.data.Durees.format(sec)}", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+            val seancePreview = remember(etat.logs.size, duree) {
+                SeanceFaite(
+                    System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
+                    dureesParExercice = etat.dureesExo.toMap(),
+                    ressentis = etat.ressentis.toMap()
+                )
+            }
+            val bilan = remember(seancePreview, historique.size) {
+                Mentor.analyserFinSeance(seancePreview, historique, profil)
+            }
+            val etirements = remember(etat.nomJour, etat.plans.size) {
+                com.leoy.moncoach.data.Programme.etirements(JourProgramme(etat.nomJour, etat.plans.toList()))
+            }
+            var etirementActifId by remember { mutableStateOf<String?>(null) }
+            var etirementRestant by remember { mutableStateOf(30) }
+            var etirementsFaits by remember { mutableStateOf(emptySet<String>()) }
+            LaunchedEffect(etirementActifId) {
+                val id = etirementActifId ?: return@LaunchedEffect
+                etirementRestant = 30
+                while (etirementRestant > 0) {
+                    delay(1000)
+                    etirementRestant -= 1
+                }
+                alerterFinRepos(context, toneGenerator)
+                etirementsFaits = etirementsFaits + id
+                etirementActifId = null
+            }
+
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(bilan.titre, style = MaterialTheme.typography.headlineMedium, color = palette.vertEnergie)
+                    Text(bilan.messageMentor, color = palette.textePrincipal, fontSize = 14.5.sp)
+
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        StatCarteV2("Durée", "${duree / 60} min", palette.vertEnergie, Modifier.weight(1f))
+                        if (profil.estJunior()) {
+                            StatCarteV2("Séries", "${etat.logs.size}", palette.orangeAccent, Modifier.weight(1f))
+                        } else {
+                            StatCarteV2("Tonnage", "${formatMilliers(volume)} kg", palette.orangeAccent, Modifier.weight(1f))
+                        }
+                        StatCarteV2("Exercices", "${etat.logs.map { it.exerciceId }.distinct().size}", palette.bleuInfo, Modifier.weight(1f))
+                    }
+
+                    if (bilan.records.isNotEmpty()) {
+                        Box(
+                            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                .background(palette.vertEnergie.copy(alpha = 0.14f))
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("NOUVEAUX RECORDS PERSONNELS", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                                bilan.records.forEach { rec ->
+                                    val labelRec = if (rec.estUnRM) "1RM estimé : ${fmtKg(rec.nouveauKg)} kg" else "Charge max : ${fmtKg(rec.nouveauKg)} kg"
+                                    Text("• ${Bibliotheque.nomOuInconnu(rec.exerciceId)} — $labelRec (avant : ${fmtKg(rec.ancienKg)} kg)", color = palette.textePrincipal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
                         }
                     }
-                    // v4.0 : retour au calme — étirements ciblés sur les groupes du jour.
-                    Spacer(Modifier.height(8.dp))
-                    Text("Retour au calme (tiens chaque étirement ~30 s) :", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    com.leoy.moncoach.data.Programme.etirements(JourProgramme(etat.nomJour, etat.plans.toList())).forEach { et ->
-                        Text("• ${et.nom}", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+
+                    if (bilan.plateaux.isNotEmpty()) {
+                        Box(
+                            Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp))
+                                .background(palette.orangeAccent.copy(alpha = 0.14f))
+                                .padding(12.dp)
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text("CONSEIL DU MENTOR (PLATEAU)", color = palette.orangeAccent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                                bilan.plateaux.forEach { alerte ->
+                                    Text("• ${alerte.message}", color = palette.textePrincipal, fontSize = 13.sp)
+                                }
+                            }
+                        }
                     }
-                    // v3.1.1 : récompenses de fin CENTRÉES, dans le flux normal de
-                    // l'écran (avant : simples lignes alignées à gauche au milieu
-                    // des stats, l'étoile semblait « mal positionnée à la fin »).
+
+                    if (etat.dureesExo.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text("Temps par exercice", color = palette.textePrincipal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            etat.dureesExo.entries.forEach { (id, sec) ->
+                                Text("• ${Bibliotheque.nomOuInconnu(id)} : ${com.leoy.moncoach.data.Durees.format(sec)}", color = palette.texteDoux, fontSize = 13.sp)
+                            }
+                        }
+                    }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Retour au calme guidé (30 s par étirement)", color = palette.textePrincipal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        etirements.forEach { et ->
+                            val enCoursEt = etirementActifId == et.id
+                            val faitEt = et.id in etirementsFaits
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp))
+                                    .background(palette.surface2)
+                                    .clickable { etirementActifId = if (enCoursEt) null else et.id }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(et.nom, color = palette.textePrincipal, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                                Text(
+                                    when {
+                                        enCoursEt -> "${etirementRestant} s..."
+                                        faitEt -> "Fait ✓"
+                                        else -> "Go 30 s"
+                                    },
+                                    color = when {
+                                        enCoursEt -> palette.orangeAccent
+                                        faitEt -> palette.vertEnergie
+                                        else -> palette.vertEnergie
+                                    },
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 13.sp,
+                                    style = StyleTabulaire
+                                )
+                            }
+                        }
+                    }
+
                     if (profil.estJunior() || (com.leoy.moncoach.data.Autocollants.concerne(profil) && etat.autocollants.isNotEmpty())) {
-                        Spacer(Modifier.height(12.dp))
-                        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                        Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                             if (profil.estJunior()) {
-                                Text("★", fontSize = 40.sp, color = OrangeAccent)
-                                Text("+1 étoile gagnée !", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
-                                Text("Retrouve tes badges dans Progrès.", color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+                                Text("★", fontSize = 40.sp, color = palette.orangeAccent)
+                                Text("+1 étoile gagnée !", color = palette.textePrincipal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                                Text("Retrouve tes badges dans Progrès.", color = palette.texteDoux, fontSize = 13.5.sp)
                             }
                             if (com.leoy.moncoach.data.Autocollants.concerne(profil) && etat.autocollants.isNotEmpty()) {
-                                Spacer(Modifier.height(6.dp))
-                                Text("Autocollants gagnés : ${etat.autocollants.size} dans ton album — va les voir dans Progrès !", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                                Spacer(Modifier.height(4.dp))
+                                Text("Autocollants gagnés : ${etat.autocollants.size} dans ton album — va les voir dans Progrès !", color = palette.textePrincipal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
                 }
             }
             Spacer(Modifier.height(16.dp))
-            BoutonDegrade(
+            BoutonPrincipal(
                 texte = "Enregistrer et retour à l'accueil",
                 onClick = {
                     onTerminee(
@@ -565,7 +722,7 @@ fun EcranCoach(
                     while (restantDuree > 0) { delay(1000); restantDuree -= 1 }
                     if (!dureeAlertee) {
                         dureeAlertee = true
-                        alerterFinRepos(context)
+                        alerterFinRepos(context, toneGenerator)
                         validerSerie()
                     }
                 }
@@ -579,9 +736,16 @@ fun EcranCoach(
             // colonne défilante après ~750 dp de contenu comme en v3.1.0.
             // (La célébration d'autocollant n'est plus ici : elle est en
             // surcouche Dialog à la racine de l'écran, voir plus bas.)
-            val decisionEntete = com.leoy.moncoach.data.AffichageCoach.entete(profil, plan, etat.indexExo)
+                val decisionEntete = com.leoy.moncoach.data.AffichageCoach.entete(profil, plan, etat.indexExo)
             val enFinExercice = etat.finExerciceIndex != null && etat.finExerciceIndex == etat.indexExo
             var instructionsOuvertes by remember(etat.indexExo) { mutableStateOf(false) }
+            var outilActif by remember(etat.indexExo) { mutableStateOf<String?>(null) }
+            val tempo = remember(exo.id, profil.objectif) { Mentor.tempoPour(exo, profil.objectif) }
+            val rampeEchauff = remember(plan.exerciceId, plan.chargeSuggereeKg) {
+                val ch = plan.chargeSuggereeKg ?: 0.0
+                if (exo.compose && ch > 0.0) Mentor.rampeEchauffement(ch, exo.besoin == Besoin.SALLE) else emptyList()
+            }
+            var echauffFaits by remember(etat.indexExo) { mutableStateOf(emptySet<Int>()) }
             if (!enFinExercice) {
                 // v4.2 (maquette Séance) : nom ≈30 sp, puis groupes en
                 // minuscules séparés par « · » (groupe réel + patron moteur —
@@ -669,6 +833,82 @@ fun EcranCoach(
                                 Text("${i + 1}. $etape", fontSize = 14.sp, color = TexteDoux)
                             }
                         }
+                    }
+                }
+                // Barre compacte d'outils Kinetic Studio (Tempo / Échauffement / Disques)
+                Spacer(Modifier.height(8.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val labelTempo = if (estDuree) "Respiration" else "Tempo ${tempo.code()}"
+                    Box(
+                        Modifier.clip(CircleShape)
+                            .background(if (outilActif == "tempo") AccentAplat else palette.surface2)
+                            .border(1.dp, if (outilActif == "tempo") AccentAplat else palette.bordureFine, CircleShape)
+                            .clickable { outilActif = if (outilActif == "tempo") null else "tempo" }
+                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                    ) {
+                        Text(labelTempo, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "tempo") TexteSurAccent else palette.textePrincipal)
+                    }
+                    if (rampeEchauff.isNotEmpty() && etat.indexSerie == 0) {
+                        Box(
+                            Modifier.clip(CircleShape)
+                                .background(if (outilActif == "echauff") AccentAplat else palette.surface2)
+                                .border(1.dp, if (outilActif == "echauff") AccentAplat else palette.bordureFine, CircleShape)
+                                .clickable { outilActif = if (outilActif == "echauff") null else "echauff" }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text("Échauff. (${echauffFaits.size}/${rampeEchauff.size})", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "echauff") TexteSurAccent else palette.textePrincipal)
+                        }
+                    }
+                    if (!estDuree && exo.besoin == Besoin.SALLE && etat.poids >= 20.0) {
+                        Box(
+                            Modifier.clip(CircleShape)
+                                .background(if (outilActif == "disques") AccentAplat else palette.surface2)
+                                .border(1.dp, if (outilActif == "disques") AccentAplat else palette.bordureFine, CircleShape)
+                                .clickable { outilActif = if (outilActif == "disques") null else "disques" }
+                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                        ) {
+                            Text("Disques", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (outilActif == "disques") TexteSurAccent else palette.textePrincipal)
+                        }
+                    }
+                }
+                when (outilActif) {
+                    "tempo" -> {
+                        Spacer(Modifier.height(8.dp))
+                        GuideTempoSouffle(tempo = tempo, estDuree = estDuree)
+                    }
+                    "echauff" -> if (rampeEchauff.isNotEmpty()) {
+                        Spacer(Modifier.height(8.dp))
+                        CarteMonCoach(modifier = Modifier.fillMaxWidth(), couleur = palette.surface2) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("GAMME D'ÉCHAUFFEMENT (non comptée)", color = palette.texteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    rampeEchauff.forEachIndexed { idx, (repsE, chargeE) ->
+                                        val coche = idx in echauffFaits
+                                        Box(
+                                            Modifier.weight(1f).clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                                .background(if (coche) palette.vertEnergie.copy(alpha = 0.2f) else palette.surface)
+                                                .border(1.dp, if (coche) AccentAplat else palette.bordureFine, androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                                                .clickable {
+                                                    echauffFaits = if (coche) echauffFaits - idx else echauffFaits + idx
+                                                }
+                                                .padding(vertical = 8.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                "${repsE} × ${fmtKg(chargeE)} kg" + if (coche) " ✓" else "",
+                                                fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                                color = if (coche) palette.vertEnergie else palette.textePrincipal,
+                                                style = StyleTabulaire
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "disques" -> {
+                        Spacer(Modifier.height(8.dp))
+                        VisualiseurDisques(chargeKg = etat.poids)
                     }
                 }
             }
@@ -801,17 +1041,58 @@ fun EcranCoach(
                 }
                 Spacer(Modifier.height(12.dp))
                 // v4.2 (maquette) : pastilles de séries TEXTUELLES — faite =
-                // fond vert sombre, coche + « S1 · 62,5 × 10 » en accent
-                // (valeurs RÉELLES de la série validée) ; en cours = bordure
-                // accent « S2 en cours » ; à venir = bordure POINTILLÉE « S3 ».
-                val logsExo = etat.logs.filter { it.exerciceId == exo.id }
-                val baseLogs = (logsExo.size - etat.indexSerie).coerceAtLeast(0)
+                // fond vert sombre, coche + « S1 · 62,5 × 10 » en accent ;
+                // toucher une pastille faite permet de la corriger (v5.0).
+                val logsExoIndexed = etat.logs.mapIndexedNotNull { idx, sf ->
+                    if (sf.exerciceId == exo.id) idx to sf else null
+                }
+                val baseLogs = (logsExoIndexed.size - etat.indexSerie).coerceAtLeast(0)
+                var indexLogEditer by remember { mutableStateOf<Int?>(null) }
+                val idxEd = indexLogEditer
+                if (idxEd != null && idxEd in etat.logs.indices) {
+                    val serieActuelle = etat.logs[idxEd]
+                    var editReps by remember(idxEd) { mutableStateOf(serieActuelle.reps) }
+                    var editPoids by remember(idxEd) { mutableStateOf(serieActuelle.poidsKg) }
+                    androidx.compose.material3.AlertDialog(
+                        onDismissRequest = { indexLogEditer = null },
+                        title = { Text("Corriger la série") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (!estDuree) {
+                                    StepperCarte(
+                                        etiquette = "Poids (kg)",
+                                        valeur = fmtKg(editPoids),
+                                        onMoins = { editPoids = maxOf(0.0, editPoids - 2.5) },
+                                        onPlus = { editPoids += 2.5 }
+                                    )
+                                }
+                                StepperCarte(
+                                    etiquette = if (estDuree) "Durée (s)" else "Répétitions",
+                                    valeur = "$editReps",
+                                    onMoins = { editReps = maxOf(1, editReps - if (estDuree) 5 else 1) },
+                                    onPlus = { editReps += if (estDuree) 5 else 1 }
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            androidx.compose.material3.TextButton(onClick = {
+                                etat.logs[idxEd] = serieActuelle.copy(reps = editReps, poidsKg = editPoids)
+                                indexLogEditer = null
+                            }) { Text("Enregistrer") }
+                        },
+                        dismissButton = {
+                            androidx.compose.material3.TextButton(onClick = { indexLogEditer = null }) { Text("Annuler") }
+                        }
+                    )
+                }
+
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     (0 until plan.series).chunked(3).forEach { rangee ->
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             rangee.forEach { i ->
                                 val faite = i < etat.indexSerie
-                                val logI = if (faite) logsExo.getOrNull(baseLogs + i) else null
+                                val pairI = if (faite) logsExoIndexed.getOrNull(baseLogs + i) else null
+                                val logI = pairI?.second
                                 PastilleSerieTexte(
                                     texte = when {
                                         faite && logI != null && logI.poidsKg > 0 -> "S${i + 1} · ${fmtKg(logI.poidsKg)} × ${logI.reps}"
@@ -824,7 +1105,8 @@ fun EcranCoach(
                                         faite -> 0
                                         i == etat.indexSerie -> 1
                                         else -> 2
-                                    }
+                                    },
+                                    onClick = if (pairI != null) ({ indexLogEditer = pairI.first }) else null
                                 )
                             }
                         }
@@ -978,11 +1260,12 @@ internal fun formatReposCourt(sec: Int): String = when {
  * 1 = en cours (bordure accent), 2 = à venir (bordure pointillée).
  */
 @Composable
-private fun PastilleSerieTexte(texte: String, etatPastille: Int) {
+private fun PastilleSerieTexte(texte: String, etatPastille: Int, onClick: (() -> Unit)? = null) {
     val forme = androidx.compose.foundation.shape.RoundedCornerShape(999.dp)
     when (etatPastille) {
         0 -> Box(
             Modifier.clip(forme).background(VertEnergie.copy(alpha = 0.16f))
+                .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {

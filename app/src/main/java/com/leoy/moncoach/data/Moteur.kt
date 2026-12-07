@@ -87,16 +87,19 @@ object Moteur {
             AnimationPattern.SQUAT, AnimationPattern.HINGE, AnimationPattern.LUNGE
         )
 
-    /** Semaine dans le cycle de 4 semaines (0..3) ; 3 = décharge. */
-    fun semaineDansCycle(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Int {
+    /** Nombre de semaines écoulées depuis le début du cycle (ou première séance) ; 0 si aucun historique. */
+    fun semainesDepuisDebut(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Int {
         val debut = when {
             p.debutCycleMillis > 0 -> p.debutCycleMillis
             hist.isNotEmpty() -> hist.minOf { it.dateMillis }
             else -> return 0
         }
-        val semaines = ((maintenantMillis - debut) / (7L * 86_400_000L)).toInt().coerceAtLeast(0)
-        return semaines % 4
+        return ((maintenantMillis - debut) / (7L * 86_400_000L)).toInt().coerceAtLeast(0)
     }
+
+    /** Semaine dans le cycle de 4 semaines (0..3) ; 3 = décharge. */
+    fun semaineDansCycle(p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Int =
+        semainesDepuisDebut(p, hist, maintenantMillis) % 4
 
     /** Nombre d'exercices en double échec (bas de fourchette manqué 2 fois de suite). */
     fun nbDoublesEchecs(p: Profil, hist: List<SeanceFaite>): Int {
@@ -145,10 +148,64 @@ object Moteur {
 
     fun cible(e: Exercice, p: Profil, hist: List<SeanceFaite>, maintenantMillis: Long = System.currentTimeMillis()): Cible {
         val base = Programme.planPour(e, p) // séries/repos/charge de départ + gardes âge et junior
-        if (e.aDuree) return Cible(base.series, base.repsCible, null, null, base.reposSec,
-            if (hist.isEmpty()) "Première fois : durée prudente." else "Durée cible selon ton niveau.")
-        val f = fourchette(p, e.compose)
         val dernieres = dernieresSeries(hist, e.id)
+        if (e.aDuree) {
+            if (dernieres.isEmpty()) {
+                return Cible(base.series, base.repsCible, null, null, base.reposSec,
+                    if (hist.isEmpty()) "Première fois : durée prudente." else "Durée cible selon ton niveau.")
+            }
+            if (e.intervalles) {
+                return Cible(base.series, base.repsCible, null, null, base.reposSec,
+                    "Intervalles guidés : garde le rythme sur chaque phase rapide.")
+            }
+            val estVelo = e.besoin == Besoin.VELO_STATIONNAIRE
+            val pas = when {
+                estVelo -> 60
+                p.trancheAge() != TrancheAge.ADULTE -> 5
+                else -> 10
+            }
+            val minDuree = if (estVelo) 180 else 15
+            val maxDuree = when {
+                estVelo && p.estJunior() -> 360
+                estVelo -> 1800
+                p.estJunior() -> 45
+                else -> 180
+            }
+            val derniereDuree = dernieres.maxOf { it.reps }.coerceAtLeast(minDuree)
+            var seriesDuree = base.series
+            var dureeCible = derniereDuree
+            var explicationDuree: String
+            val ressenti = dernierRessenti(hist, e.id)
+            val toutesTenues = dernieres.all { it.reps >= base.repsCible }
+            when {
+                ressenti == RESSENTI_DUR -> {
+                    dureeCible = maxOf(minDuree, derniereDuree - pas)
+                    if (!estVelo && seriesDuree > 1) seriesDuree -= 1
+                    explicationDuree = "C'était trop dur la dernière fois : durée ajustée à ${Durees.format(dureeCible)}."
+                }
+                toutesTenues || ressenti == RESSENTI_FACILE -> {
+                    dureeCible = minOf(maxDuree, maxOf(base.repsCible, derniereDuree) + pas)
+                    val delta = dureeCible - derniereDuree
+                    explicationDuree = if (delta > 0) "+$delta s : tu as tenu ${Durees.format(derniereDuree)} la dernière fois."
+                    else "Durée maintenue au palier optimal (${Durees.format(dureeCible)})."
+                }
+                else -> {
+                    dureeCible = maxOf(minDuree, base.repsCible)
+                    explicationDuree = "On vise ${Durees.format(dureeCible)} proprement avant d'allonger."
+                }
+            }
+            if (estSemaineDecharge(p, hist, maintenantMillis)) {
+                seriesDuree = maxOf(1, (seriesDuree * 0.6).roundToInt())
+                dureeCible = maxOf(minDuree, ((dureeCible * 0.85) / 5.0).roundToInt() * 5)
+                explicationDuree = "Semaine de décharge : durée allégée pour récupérer. ($explicationDuree)"
+            }
+            if (p.estJunior()) {
+                seriesDuree = if (estVelo) 1 else seriesDuree.coerceIn(2, 3)
+                dureeCible = minOf(dureeCible, maxDuree)
+            }
+            return Cible(seriesDuree, dureeCible, null, null, base.reposSec, explicationDuree)
+        }
+        val f = fourchette(p, e.compose)
         if (dernieres.isEmpty()) {
             return Cible(base.series, base.repsCible, f.last, base.chargeSuggereeKg, base.reposSec,
                 "Première fois : charge de départ prudente, on apprend le mouvement.")
@@ -242,9 +299,14 @@ object Moteur {
         val c = cible(e, p, hist, maintenantMillis)
         return plan.copy(
             series = c.series,
-            repsCible = if (e.aDuree) plan.repsCible else c.repsCible,
+            repsCible = c.repsCible,
             repsMax = c.repsMax,
-            repsLabel = if (e.aDuree) plan.repsLabel else "${c.repsCible} reps (fourchette ${fourchette(p, e.compose).first}-${fourchette(p, e.compose).last})",
+            dureeCibleSec = if (e.aDuree) c.repsCible else plan.dureeCibleSec,
+            repsLabel = if (e.aDuree) {
+                if (e.intervalles) plan.repsLabel else "Tenir ${Durees.format(c.repsCible)}"
+            } else {
+                "${c.repsCible} reps (fourchette ${fourchette(p, e.compose).first}-${fourchette(p, e.compose).last})"
+            },
             chargeSuggereeKg = c.chargeKg,
             explication = c.explication
         )

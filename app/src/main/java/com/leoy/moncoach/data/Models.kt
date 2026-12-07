@@ -115,6 +115,14 @@ enum class ModeSeance(val label: String) {
     SALLE("Salle de sport"), SANS_MATERIEL("Sans matériel")
 }
 
+/** Voix et approche pédagogique du coach-mentor (v5.0). */
+enum class StyleMentor(val label: String, val description: String) {
+    BIENVEILLANT("Mentor Bienveillant", "Constance, écoute et progression durable"),
+    SCIENTIFIQUE("Physicien Sportif", "Précision biomécanique, 1RM et volumes"),
+    ENERGIQUE("Coach Performance", "Direct, énergique et orienté défis"),
+    EXPLORATEUR("Capitaine Junior", "Ludique, technique et encourageant")
+}
+
 data class Profil(
     val objectif: Objectif,
     val niveau: Niveau,
@@ -141,7 +149,9 @@ data class Profil(
     // v4.0 : limites/blessures déclarées — clés simples : "dos", "genoux", "epaules", "poignets".
     val limites: Set<String> = emptySet(),
     // v4.0 : début du cycle de périodisation de 4 semaines (millis, 0 = pas encore démarré).
-    val debutCycleMillis: Long = 0L
+    val debutCycleMillis: Long = 0L,
+    // v5.0 : personnalité du coach-mentor choisie par le profil.
+    val styleMentor: StyleMentor = StyleMentor.BIENVEILLANT
 ) {
     fun estComplet(): Boolean = age != null && poidsKg != null
 

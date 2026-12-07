@@ -8,6 +8,9 @@ import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
@@ -67,6 +70,70 @@ import com.leoy.moncoach.data.Groupe
  * [MonCoachTheme] avant la composition du contenu.
  */
 internal var themeSombreActuel: Boolean = true
+
+data class PaletteMonCoach(
+    val sombre: Boolean,
+    val fond: Color,
+    val surface: Color,
+    val surface2: Color,
+    val bordureFine: Color,
+    val separateur: Color,
+    val vertEnergie: Color,
+    val emeraude: Color,
+    val orangeAccent: Color,
+    val orangeVif: Color,
+    val textePrincipal: Color,
+    val texteDoux: Color,
+    val texteTertiaire: Color,
+    val bleuInfo: Color,
+    val violetAccent: Color,
+    val roseAccent: Color
+)
+
+val PaletteSombre = PaletteMonCoach(
+    sombre = true,
+    fond = Color(0xFF0A0E12),
+    surface = Color(0xFF121920),
+    surface2 = Color(0xFF1B232E),
+    bordureFine = Color(0xFF1F2A36),
+    separateur = Color(0xFF2C3947),
+    vertEnergie = Color(0xFFA3E635),
+    emeraude = Color(0xFF34D399),
+    orangeAccent = Color(0xFFFB923C),
+    orangeVif = Color(0xFFF97316),
+    textePrincipal = Color(0xFFF1F5F9),
+    texteDoux = Color(0xFF9AA7B8),
+    texteTertiaire = Color(0xFF8B98A9),
+    bleuInfo = Color(0xFF38BDF8),
+    violetAccent = Color(0xFFA78BFA),
+    roseAccent = Color(0xFFFB7185)
+)
+
+val PaletteClaire = PaletteMonCoach(
+    sombre = false,
+    fond = Color(0xFFF4F6F8),
+    surface = Color(0xFFFFFFFF),
+    surface2 = Color(0xFFE9EEF3),
+    bordureFine = Color(0xFFD8E0E8),
+    separateur = Color(0xFFC3CEDA),
+    vertEnergie = Color(0xFF5B8C0A),
+    emeraude = Color(0xFF0E7A5F),
+    orangeAccent = Color(0xFFC2510A),
+    orangeVif = Color(0xFFC2510A),
+    textePrincipal = Color(0xFF10161D),
+    texteDoux = Color(0xFF44586C),
+    texteTertiaire = Color(0xFF55697E),
+    bleuInfo = Color(0xFF0369A1),
+    violetAccent = Color(0xFF6D4FC2),
+    roseAccent = Color(0xFFC2274B)
+)
+
+val LocalPaletteMonCoach = staticCompositionLocalOf { PaletteSombre }
+
+val MonCoachPalette: PaletteMonCoach
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalPaletteMonCoach.current
 
 private fun selonTheme(sombre: Color, clair: Color): Color = if (themeSombreActuel) sombre else clair
 
@@ -217,10 +284,13 @@ private val SchemeSombre = darkColorScheme(
 fun MonCoachTheme(content: @Composable () -> Unit) {
     val sombre = isSystemInDarkTheme()
     themeSombreActuel = sombre
-    MaterialTheme(
-        colorScheme = if (sombre) SchemeSombre else SchemeClair,
-        typography = TypographieMonCoach,
-        shapes = FormesMonCoach,
-        content = content
-    )
+    val palette = if (sombre) PaletteSombre else PaletteClaire
+    CompositionLocalProvider(LocalPaletteMonCoach provides palette) {
+        MaterialTheme(
+            colorScheme = if (sombre) SchemeSombre else SchemeClair,
+            typography = TypographieMonCoach,
+            shapes = FormesMonCoach,
+            content = content
+        )
+    }
 }
