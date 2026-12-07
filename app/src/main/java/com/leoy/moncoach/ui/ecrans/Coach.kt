@@ -72,13 +72,16 @@ import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.ExercicePlan
 import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.SerieFaite
 import kotlinx.coroutines.delay
 
 /** État d'une séance en cours (coach guidé). */
-class EtatSeance(jour: JourProgramme) {
+class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTimeMillis()) {
     val nomJour: String = jour.nom
+    // v4.3 : ids du plan d'origine, pour détecter les exercices remplacés (reprise de séance).
+    private val idsInitiaux: List<String> = jour.exercices.map { it.exerciceId }
     val plans = mutableStateListOf<ExercicePlan>().apply { addAll(jour.exercices) }
     var indexExo by mutableStateOf(0)
     var indexSerie by mutableStateOf(0) // série en cours, 0-based
@@ -88,8 +91,6 @@ class EtatSeance(jour: JourProgramme) {
     var reposRestant by mutableStateOf<Int?>(null)
     var reposTotal by mutableStateOf(60)
     var montreRemplacement by mutableStateOf(false)
-    val debutMillis: Long = System.currentTimeMillis()
-
     // v3.1 : temps passé sur chaque exercice (secondes du chrono), pour le résumé de fin.
     val dureesExo = androidx.compose.runtime.mutableStateMapOf<String, Int>()
     // v4.0 : ressenti par exercice (« DUR » / « OK » / « FACILE »), saisi dans le
@@ -114,6 +115,72 @@ class EtatSeance(jour: JourProgramme) {
     val totalSeries: Int get() = plans.sumOf { it.series }
     val seriesFaites: Int get() = logs.size
     fun planActuel(): ExercicePlan = plans[indexExo]
+
+    /** v4.3 : instantané sérialisable de l'état (voir [SeanceEnCours]). */
+    fun instantane(maintenantMillis: Long = System.currentTimeMillis()): SeanceEnCours = SeanceEnCours(
+        nomJour = nomJour,
+        debutMillis = debutMillis,
+        majMillis = maintenantMillis,
+        indexExo = indexExo,
+        indexSerie = indexSerie,
+        logs = logs.toList(),
+        dureesExo = dureesExo.toMap(),
+        ressentis = ressentis.toMap(),
+        remplacements = plans.mapIndexedNotNull { i, p ->
+            if (i < idsInitiaux.size && p.exerciceId != idsInitiaux[i]) i to p.exerciceId else null
+        }.toMap()
+    )
+
+    companion object {
+        /**
+         * v4.3 — Reconstruit une séance à partir de son instantané. [jour] est le
+         * jour régénéré par [Programme]. Retourne null si l'instantané n'est plus
+         * cohérent avec le programme (exercice disparu, index hors bornes).
+         * Le temps passé hors de l'app n'est pas compté : le début est recalé pour
+         * que la durée écoulée reste celle de la dernière sauvegarde.
+         */
+        fun restaurer(jour: JourProgramme, snap: SeanceEnCours, profil: Profil, maintenantMillis: Long = System.currentTimeMillis()): EtatSeance? {
+            if (snap.indexExo < 0 || snap.indexExo > jour.exercices.size) return null
+            if (snap.remplacements.any { (i, id) -> i !in jour.exercices.indices || Bibliotheque.exercices.none { it.id == id } }) return null
+            val ecoule = (snap.majMillis - snap.debutMillis).coerceAtLeast(0L)
+            val etat = EtatSeance(jour, debutMillis = maintenantMillis - ecoule)
+            snap.remplacements.forEach { (i, id) ->
+                etat.plans[i] = planRemplace(etat.plans[i], Bibliotheque.parId(id), profil)
+            }
+            etat.logs.addAll(snap.logs)
+            etat.dureesExo.putAll(snap.dureesExo)
+            etat.ressentis.putAll(snap.ressentis)
+            etat.indexExo = snap.indexExo
+            etat.indexSerie = snap.indexSerie
+            if (etat.indexExo < etat.plans.size) {
+                val plan = etat.planActuel()
+                val derniere = etat.logs.lastOrNull { it.exerciceId == plan.exerciceId }
+                etat.reps = derniere?.reps?.takeIf { plan.dureeCibleSec == null } ?: plan.repsCible
+                etat.poids = derniere?.poidsKg ?: plan.chargeSuggereeKg ?: 0.0
+                etat.reposTotal = plan.reposSec
+            }
+            return etat
+        }
+    }
+}
+
+/**
+ * Plan d'un exercice de remplacement (v3.1 : suit le mode durée / reps du remplaçant).
+ * Extrait de l'écran Coach pour être aussi utilisé à la reprise d'une séance (v4.3).
+ */
+internal fun planRemplace(plan: ExercicePlan, alt: com.leoy.moncoach.data.Exercice, profil: Profil): ExercicePlan {
+    val dureeAlt = com.leoy.moncoach.data.Durees.dureeCibleSec(alt, profil)
+    return plan.copy(
+        exerciceId = alt.id,
+        chargeSuggereeKg = Conseils.chargeSuggeree(alt, profil),
+        dureeCibleSec = dureeAlt,
+        repsCible = dureeAlt ?: plan.repsCible,
+        repsLabel = when {
+            dureeAlt == null -> plan.repsLabel
+            alt.intervalles -> "Intervalles : 30 s vite / 60 s lent"
+            else -> "Tenir ${com.leoy.moncoach.data.Durees.format(dureeAlt)}"
+        }
+    )
 }
 
 private fun alerterFinRepos(context: Context) {
@@ -175,7 +242,11 @@ fun EcranCoach(
     historique: List<SeanceFaite> = emptyList(),
     onTerminee: (SeanceFaite) -> Unit,
     onAbandon: () -> Unit,
-    onAutocollantsMaj: (Map<String, com.leoy.moncoach.data.Autocollant>) -> Unit = {}
+    onAutocollantsMaj: (Map<String, com.leoy.moncoach.data.Autocollant>) -> Unit = {},
+    // v4.3 : « Mettre en pause » (garde l'instantané, reprise depuis l'Accueil) et
+    // sauvegarde de l'instantané après chaque changement d'état de la séance.
+    onPause: () -> Unit = onAbandon,
+    onInstantane: (SeanceEnCours) -> Unit = {}
 ) {
     val context = LocalContext.current
 
@@ -189,7 +260,7 @@ fun EcranCoach(
     val haptique = androidx.compose.ui.platform.LocalHapticFeedback.current
 
     // v4.1 : chrono de séance affiché dans la barre du haut.
-    var secondesSeance by remember { mutableStateOf(0) }
+    var secondesSeance by remember { mutableStateOf(((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(0)) }
     LaunchedEffect(Unit) { while (true) { delay(1000); secondesSeance += 1 } }
 
     // Compte à rebours du repos — v3.1.1 : EN PAUSE pendant une célébration
@@ -210,6 +281,33 @@ fun EcranCoach(
         }
     }
 
+    // v4.3 : instantané persistant — à chaque série validée, changement d'exercice,
+    // remplacement, ressenti ou fin de séance. Rien à sauver tant qu'aucune série n'est faite.
+    LaunchedEffect(
+        etat.logs.size, etat.indexExo, etat.indexSerie,
+        etat.plans.map { it.exerciceId }, etat.ressentis.toMap()
+    ) {
+        if (etat.logs.isNotEmpty()) onInstantane(etat.instantane())
+    }
+    // v4.3 : le X ne quitte plus d'un seul tap quand des séries sont déjà faites.
+    var confirmerSortie by remember { mutableStateOf(false) }
+    if (confirmerSortie) {
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmerSortie = false },
+            title = { Text("Quitter la séance ?") },
+            text = { Text("${etat.logs.size} série(s) déjà faite(s). Tu peux mettre la séance en pause et la reprendre depuis l'Accueil, ou l'abandonner.") },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { confirmerSortie = false; onPause() }) { Text("Mettre en pause") }
+            },
+            dismissButton = {
+                Row {
+                    androidx.compose.material3.TextButton(onClick = { confirmerSortie = false }) { Text("Continuer") }
+                    androidx.compose.material3.TextButton(onClick = { confirmerSortie = false; onAbandon() }) { Text("Abandonner") }
+                }
+            }
+        )
+    }
+
     // v3.1.1 : racine en Box — la colonne défilante d'un côté, la célébration
     // en surcouche (Dialog) de l'autre, TOUJOURS au premier plan.
     Box(Modifier.fillMaxSize()) {
@@ -227,7 +325,7 @@ fun EcranCoach(
             Box(
                 Modifier.size(48.dp).clip(CircleShape).background(Surface2)
                     .border(1.dp, BordureFine, CircleShape)
-                    .clickable { onAbandon() },
+                    .clickable { if (etat.logs.isEmpty()) onAbandon() else confirmerSortie = true },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.Close, contentDescription = "Fermer la séance", tint = TextePrincipal, modifier = Modifier.size(22.dp))
@@ -810,20 +908,7 @@ fun EcranCoach(
                 ordonnes.forEach { alt ->
                     OutlinedButton(
                         onClick = {
-                            // v3.1 : si le remplaçant est un exercice à durée (ou ne l'est plus),
-                            // le plan doit suivre — sinon le minuteur afficherait l'ancien mode.
-                            val dureeAlt = com.leoy.moncoach.data.Durees.dureeCibleSec(alt, profil)
-                            etat.plans[etat.indexExo] = plan.copy(
-                                exerciceId = alt.id,
-                                chargeSuggereeKg = Conseils.chargeSuggeree(alt, profil),
-                                dureeCibleSec = dureeAlt,
-                                repsCible = dureeAlt ?: plan.repsCible,
-                                repsLabel = when {
-                                    dureeAlt == null -> plan.repsLabel
-                                    alt.intervalles -> "Intervalles : 30 s vite / 60 s lent"
-                                    else -> "Tenir ${com.leoy.moncoach.data.Durees.format(dureeAlt)}"
-                                }
-                            )
+                            etat.plans[etat.indexExo] = planRemplace(plan, alt, profil)
                             etat.poids = Conseils.chargeSuggeree(alt, profil) ?: 0.0
                             etat.montreRemplacement = false
                         },

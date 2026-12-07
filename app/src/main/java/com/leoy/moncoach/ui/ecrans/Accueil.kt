@@ -45,6 +45,7 @@ import com.leoy.moncoach.data.ModeSeance
 import com.leoy.moncoach.data.Moteur
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
 import com.leoy.moncoach.data.TrancheAge
@@ -151,7 +152,12 @@ fun EcranAccueil(
     equipementJour: Equipement,
     onModeChange: (ModeSeance) -> Unit,
     onChoisirProfil: (Profil) -> Unit,
-    onDemarrer: (JourProgramme) -> Unit
+    onDemarrer: (JourProgramme) -> Unit,
+    // v4.3 : séance mise en pause / interrompue, à reprendre (valeurs par défaut = rien à reprendre).
+    enCours: SeanceEnCours? = null,
+    jourEnCours: JourProgramme? = null,
+    onReprendre: () -> Unit = {},
+    onAbandonnerEnCours: () -> Unit = {}
 ) {
     // Logique inchangée (v4.0) : repos calendaire + séances manquées →
     // prochaine séance LOGIQUE de la rotation, jamais d'empilement.
@@ -270,6 +276,30 @@ fun EcranAccueil(
                         if (seancesSemaine >= profil.joursParSemaine && profil.joursParSemaine > 0) {
                             Spacer(Modifier.height(8.dp))
                             Text("Objectif semaine atteint, bravo !", color = VertEnergie, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- v4.3 : SÉANCE EN COURS à reprendre ----------
+        if (enCours != null && jourEnCours != null) {
+            item {
+                EntreeCascade(2) {
+                    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("Séance en cours", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextePrincipal)
+                            Spacer(Modifier.height(2.dp))
+                            val exoNum = minOf(enCours.indexExo + 1, jourEnCours.exercices.size)
+                            Text(
+                                "${enCours.nomJour} · exercice $exoNum sur ${jourEnCours.exercices.size} · ${enCours.logs.size} série(s) faite(s)",
+                                color = TexteDoux, fontSize = 13.sp
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                BoutonPrincipal(texte = "Reprendre", onClick = onReprendre, hauteur = 52.dp, modifier = Modifier.weight(1f))
+                                BoutonSecondaire(texte = "Abandonner", onClick = onAbandonnerEnCours)
+                            }
                         }
                     }
                 }

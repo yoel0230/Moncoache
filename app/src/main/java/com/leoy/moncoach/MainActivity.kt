@@ -71,6 +71,7 @@ import com.leoy.moncoach.data.Niveau
 import com.leoy.moncoach.data.Objectif
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
 import com.leoy.moncoach.data.Store
@@ -232,6 +233,14 @@ class MainActivity : ComponentActivity() {
                         val equipEffectif = p.equipementPour(modeJour)
                         val programme = remember(p, equipEffectif, historique) { Programme.generer(p, equipEffectif, historique) }
 
+                        // v4.3 : séance mise en pause ou interrompue (processus tué) — lue au
+                        // lancement et à chaque changement de profil ; null = rien à reprendre.
+                        var enCours by remember(p.id) { mutableStateOf(store.chargerEnCours(p.id)) }
+                        // Instantané incohérent avec le programme du jour (jour disparu, exercice
+                        // retiré…) : on l'oublie plutôt que de proposer une reprise qui échouerait.
+                        val jourEnCours = enCours?.let { Programme.jourParNom(programme, it.nomJour) }
+                        fun terminerEnCours() { store.effacerEnCours(p.id); enCours = null }
+
                         Scaffold(
                             bottomBar = {
                                 // v4.2.2 — CORRECTIF INSETS (bug « pied de page
@@ -319,7 +328,23 @@ class MainActivity : ComponentActivity() {
                                             store.sauverModeDuJour(p.id, m)
                                         },
                                         onChoisirProfil = { choisirProfil(it) },
+                                        enCours = if (jourEnCours != null) enCours else null,
+                                        jourEnCours = jourEnCours,
+                                        onReprendre = {
+                                            val snap = enCours
+                                            val etat = if (snap != null && jourEnCours != null)
+                                                EtatSeance.restaurer(jourEnCours, snap, p) else null
+                                            if (etat == null) {
+                                                terminerEnCours() // instantané inutilisable : on l'oublie
+                                            } else {
+                                                etat.autocollants = autocollants
+                                                seance = etat
+                                                onglet = Onglet.SEANCE
+                                            }
+                                        },
+                                        onAbandonnerEnCours = { terminerEnCours() },
                                         onDemarrer = { jour ->
+                                            terminerEnCours() // nouvelle séance : l'ancien instantané est caduc
                                             val etat = EtatSeance(jour)
                                             etat.autocollants = autocollants
                                             if (jour.exercices.isNotEmpty()) {
@@ -334,6 +359,7 @@ class MainActivity : ComponentActivity() {
                                         val s = seance
                                         if (s == null) {
                                             EcranChoisirSeance(programme, p) { jour ->
+                                                terminerEnCours()
                                                 val etat = EtatSeance(jour)
                                                 etat.autocollants = autocollants
                                                 if (jour.exercices.isNotEmpty()) {
@@ -348,11 +374,19 @@ class MainActivity : ComponentActivity() {
                                                 historique = historique,
                                                 onTerminee = { faite ->
                                                     store.ajouterSeance(p.id, faite)
+                                                    terminerEnCours()
                                                     historique = store.chargerHistorique(p.id)
                                                     seance = null
                                                     onglet = Onglet.ACCUEIL
                                                 },
-                                                onAbandon = { seance = null },
+                                                onAbandon = { terminerEnCours(); seance = null },
+                                                // v4.3 : pause = on garde l'instantané déjà sauvegardé
+                                                onPause = {
+                                                    enCours = store.chargerEnCours(p.id)
+                                                    seance = null
+                                                    onglet = Onglet.ACCUEIL
+                                                },
+                                                onInstantane = { snap -> store.sauverEnCours(p.id, snap) },
                                                 onAutocollantsMaj = { nouvelle ->
                                                     autocollants = nouvelle
                                                     store.sauverAutocollants(p.id, nouvelle)

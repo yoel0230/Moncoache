@@ -38,6 +38,10 @@ class RegistreProfils(private val e: Entrepot) {
         fun cleHistorique(id: String) = "v3_hist_$id"
         fun cleMode(id: String) = "v3_mode_$id"
         fun cleAutocollants(id: String) = "v3_stickers_$id"
+        // v4.3 : instantané de la séance en cours (un seul par profil).
+        fun cleEnCours(id: String) = "v3_live_$id"
+        /** Au-delà de cette durée sans mise à jour, un instantané est considéré périmé (12 h). */
+        const val VALIDITE_EN_COURS_MS = 12 * 3_600_000L
     }
 
     // ---- Sérialisation texte (échappement minimal des séparateurs) ----
@@ -139,6 +143,7 @@ class RegistreProfils(private val e: Entrepot) {
         e.supprimer(cleHistorique(id))
         e.supprimer(cleMode(id))
         e.supprimer(cleAutocollants(id))
+        e.supprimer(cleEnCours(id))
         if (idActif() == id) definirActif(profils().first().id)
         return true
     }
@@ -196,6 +201,59 @@ class RegistreProfils(private val e: Entrepot) {
             collection.values.joinToString("\n") { "${it.exerciceId}|${it.compteur}|${it.dernierGainMillis}" }
         )
     }
+
+    // ---- Séance en cours (v4.3) : instantané pour reprendre après un arrêt du processus ----
+    // Format : début|majMillis|nomJour|indexExo|indexSerie|séries|durées|ressentis|remplacements
+    // (séries / durées / ressentis comme dans seanceEnLigne ; remplacements « index=exerciceId »).
+    private fun enCoursEnLigne(s: SeanceEnCours): String {
+        val series = s.logs.joinToString(",") { "${it.exerciceId};${it.reps};${it.poidsKg}" }
+        val durees = s.dureesExo.entries.joinToString(",") { "${it.key}=${it.value}" }
+        val ressentis = s.ressentis.entries.joinToString(",") { "${it.key}=${it.value}" }
+        val remplacements = s.remplacements.entries.joinToString(",") { "${it.key}=${it.value}" }
+        return listOf(
+            s.debutMillis, s.majMillis, esc(s.nomJour), s.indexExo, s.indexSerie,
+            series, durees, ressentis, remplacements
+        ).joinToString("|")
+    }
+
+    private fun paires(brut: String?): List<Pair<String, String>> =
+        brut?.takeIf { it.isNotBlank() }?.split(",")?.mapNotNull { morceau ->
+            val m = morceau.split("=")
+            if (m.size == 2) m[0] to m[1] else null
+        } ?: emptyList()
+
+    private fun ligneEnEnCours(ligne: String): SeanceEnCours? = try {
+        val c = ligne.split("|")
+        val logs = if (c[5].isBlank()) emptyList() else c[5].split(",").map { morceau ->
+            val m = morceau.split(";")
+            SerieFaite(m[0], m[1].toInt(), m[2].toDouble())
+        }
+        SeanceEnCours(
+            debutMillis = c[0].toLong(),
+            majMillis = c[1].toLong(),
+            nomJour = unesc(c[2]),
+            indexExo = c[3].toInt(),
+            indexSerie = c[4].toInt(),
+            logs = logs,
+            dureesExo = paires(c.getOrNull(6)).mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
+            ressentis = paires(c.getOrNull(7)).toMap(),
+            remplacements = paires(c.getOrNull(8)).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v } }.toMap()
+        )
+    } catch (ex: Exception) { null }
+
+    /** Écrase l'instantané de la séance en cours de ce profil. */
+    fun sauverEnCours(id: String, s: SeanceEnCours) { e.ecrire(cleEnCours(id), enCoursEnLigne(s)) }
+
+    /**
+     * Instantané de la séance en cours, ou null s'il n'y en a pas, s'il est illisible
+     * ou s'il est périmé (plus de [VALIDITE_EN_COURS_MS] sans mise à jour).
+     */
+    fun enCours(id: String, maintenantMillis: Long = System.currentTimeMillis()): SeanceEnCours? {
+        val s = e.lire(cleEnCours(id))?.let { ligneEnEnCours(it) } ?: return null
+        return s.takeIf { maintenantMillis - it.majMillis in 0..VALIDITE_EN_COURS_MS }
+    }
+
+    fun effacerEnCours(id: String) { e.supprimer(cleEnCours(id)) }
 
     /**
      * Migration v2 -> v3 : le profil unique hérité devient le premier profil
@@ -293,6 +351,10 @@ class Store(context: Context) {
     fun chargerAutocollants(id: String): Map<String, Autocollant> = registre.autocollants(id)
     fun sauverAutocollants(id: String, collection: Map<String, Autocollant>) =
         registre.sauverAutocollants(id, collection)
+
+    fun sauverEnCours(id: String, s: SeanceEnCours) = registre.sauverEnCours(id, s)
+    fun chargerEnCours(id: String): SeanceEnCours? = registre.enCours(id)
+    fun effacerEnCours(id: String) = registre.effacerEnCours(id)
 
     // ---- API compatible (profil actif) ----
     fun chargerProfil(): Profil? = registre.profilActif()

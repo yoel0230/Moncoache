@@ -195,6 +195,22 @@ object Programme {
         )
     }
 
+    private const val SUFFIXE_EXPRESS = " — Express 30 min"
+
+    /**
+     * v4.3 — Retrouve un jour du [programme] à partir de son nom, y compris la
+     * variante Express (« <nom> — Express 30 min », voir [versionExpress]).
+     * Sert à la reprise d'une séance en cours. Null si le jour n'existe plus.
+     */
+    fun jourParNom(programme: List<JourProgramme>, nom: String): JourProgramme? {
+        programme.firstOrNull { it.nom == nom }?.let { return it }
+        if (nom.endsWith(SUFFIXE_EXPRESS)) {
+            val base = nom.removeSuffix(SUFFIXE_EXPRESS)
+            return programme.firstOrNull { it.nom == base }?.let { versionExpress(it) }
+        }
+        return null
+    }
+
     /**
      * Échauffement généré : 2-3 mouvements de mobilité + montée progressive
      * (40/60/80 % de la charge cible, séries NON comptées) avant le 1er composé.

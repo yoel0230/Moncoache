@@ -202,6 +202,26 @@ data class JourProgramme(
 /** Une série réellement faite pendant une séance. */
 data class SerieFaite(val exerciceId: String, val reps: Int, val poidsKg: Double)
 
+/**
+ * v4.3 — Instantané d'une séance EN COURS, sauvegardé après chaque série validée
+ * pour pouvoir la reprendre si Android tue le processus ou si l'utilisateur
+ * « met en pause ». Les plans ne sont pas stockés : ils sont régénérés par
+ * [Programme.generer] (déterministe, historique inchangé pendant la séance) à
+ * partir de [nomJour] ; seuls les exercices REMPLACÉS sont gardés
+ * ([remplacements] : index du plan -> nouvel exerciceId).
+ */
+data class SeanceEnCours(
+    val nomJour: String,
+    val debutMillis: Long,
+    val majMillis: Long,
+    val indexExo: Int,
+    val indexSerie: Int,
+    val logs: List<SerieFaite>,
+    val dureesExo: Map<String, Int> = emptyMap(),
+    val ressentis: Map<String, String> = emptyMap(),
+    val remplacements: Map<Int, String> = emptyMap()
+)
+
 data class SeanceFaite(
     val dateMillis: Long,
     val nomJour: String,
