@@ -72,6 +72,7 @@ import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.ExercicePlan
 import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.Repos
 import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.SerieFaite
@@ -246,7 +247,10 @@ fun EcranCoach(
     // v4.3 : « Mettre en pause » (garde l'instantané, reprise depuis l'Accueil) et
     // sauvegarde de l'instantané après chaque changement d'état de la séance.
     onPause: () -> Unit = onAbandon,
-    onInstantane: (SeanceEnCours) -> Unit = {}
+    onInstantane: (SeanceEnCours) -> Unit = {},
+    // v4.4 : programme (fin = heure murale) ou annule (fin = null) la notification
+    // « Repos terminé » ; le texte est celui de la notification.
+    onAlarmeRepos: (finMillis: Long?, message: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
 
@@ -278,6 +282,44 @@ fun EcranCoach(
         } else if (r == 0) {
             alerterFinRepos(context)
             etat.reposRestant = null
+        }
+    }
+
+    // v4.4 : repos et arrière-plan. Quand l'écran quitte le premier plan pendant un
+    // repos (écran éteint, autre app), on programme la notification de fin ; au
+    // retour on l'annule et on recale le compte à rebours sur l'heure réelle (le
+    // compteur de l'écran n'est pas fiable hors premier plan).
+    val proprietaireCycleDeVie = LocalContext.current as? androidx.lifecycle.LifecycleOwner
+    androidx.compose.runtime.DisposableEffect(proprietaireCycleDeVie) {
+        var finHorsEcran = 0L
+        val observateur = androidx.lifecycle.LifecycleEventObserver { _, evenement ->
+            when (evenement) {
+                androidx.lifecycle.Lifecycle.Event.ON_STOP -> {
+                    val r = etat.reposRestant
+                    if (r != null && r > 0 && etat.celebration == null && etat.indexExo < etat.plans.size) {
+                        finHorsEcran = System.currentTimeMillis() + r * 1000L
+                        val plan = etat.planActuel()
+                        onAlarmeRepos(
+                            finHorsEcran,
+                            Repos.message(Bibliotheque.parId(plan.exerciceId).nom, etat.indexSerie + 1, plan.series)
+                        )
+                    }
+                }
+                androidx.lifecycle.Lifecycle.Event.ON_START -> {
+                    if (finHorsEcran != 0L) {
+                        onAlarmeRepos(null, "")
+                        val restant = Repos.secondesRestantes(finHorsEcran, System.currentTimeMillis())
+                        etat.reposRestant = if (restant > 0) restant else null
+                        finHorsEcran = 0L
+                    }
+                }
+                else -> Unit
+            }
+        }
+        proprietaireCycleDeVie?.lifecycle?.addObserver(observateur)
+        onDispose {
+            proprietaireCycleDeVie?.lifecycle?.removeObserver(observateur)
+            if (finHorsEcran != 0L) { onAlarmeRepos(null, ""); finHorsEcran = 0L }
         }
     }
 
