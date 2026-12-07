@@ -197,6 +197,19 @@ object Programme {
 
     private const val SUFFIXE_EXPRESS = " — Express 30 min"
 
+    /** v4.4 : nom de la séance improvisée (aucun exercice au départ, l'utilisateur les choisit). */
+    const val NOM_SEANCE_LIBRE = "Séance libre"
+
+    /**
+     * v4.4 — Plan d'un exercice AJOUTÉ à la volée (séance libre ou ajout en cours de séance) :
+     * même schéma et mêmes gardes âge / Junior que le programme, puis ajustement du moteur
+     * d'après l'historique (charge de départ prudente si l'exercice n'a jamais été fait).
+     */
+    fun planAjout(e: Exercice, p: Profil, historique: List<SeanceFaite>): ExercicePlan {
+        val base = planPour(e, p)
+        return if (historique.isEmpty()) base else Moteur.appliquer(base, p, historique)
+    }
+
     /**
      * v4.3 — Retrouve un jour du [programme] à partir de son nom, y compris la
      * variante Express (« <nom> — Express 30 min », voir [versionExpress]).
@@ -204,6 +217,7 @@ object Programme {
      */
     fun jourParNom(programme: List<JourProgramme>, nom: String): JourProgramme? {
         programme.firstOrNull { it.nom == nom }?.let { return it }
+        if (nom == NOM_SEANCE_LIBRE) return JourProgramme(NOM_SEANCE_LIBRE, emptyList())
         if (nom.endsWith(SUFFIXE_EXPRESS)) {
             val base = nom.removeSuffix(SUFFIXE_EXPRESS)
             return programme.firstOrNull { it.nom == base }?.let { versionExpress(it) }
@@ -255,12 +269,16 @@ object Programme {
      * rotation (et non d'un rattrapage). Sans historique, on garde le calendrier.
      */
     fun indexJourSuggere(p: Profil, historique: List<SeanceFaite>): Int? {
-        if (historique.isEmpty()) return indexJourAujourdhui(p)
+        // v4.4 : les séances libres ne comptent pas dans la rotation ; la variante Express
+        // d'un jour compte comme ce jour.
+        val suivies = historique.filter { it.nomJour != NOM_SEANCE_LIBRE }
+        if (suivies.isEmpty()) return indexJourAujourdhui(p)
         val programme = genererBrut(p, p.equipement, schema(p))
         if (programme.isEmpty()) return null
-        val derniere = historique.maxByOrNull { it.dateMillis } ?: return indexJourAujourdhui(p)
-        val idxDerniere = programme.indexOfFirst { it.nom == derniere.nomJour }
-        return if (idxDerniere >= 0) (idxDerniere + 1) % programme.size else historique.size % programme.size
+        val derniere = suivies.maxByOrNull { it.dateMillis } ?: return indexJourAujourdhui(p)
+        val nomBase = derniere.nomJour.removeSuffix(SUFFIXE_EXPRESS)
+        val idxDerniere = programme.indexOfFirst { it.nom == nomBase }
+        return if (idxDerniere >= 0) (idxDerniere + 1) % programme.size else suivies.size % programme.size
     }
 
     /** Jour suggéré aujourd'hui : lun..ven mappés sur les jours du programme, repos la fin de semaine si 5 j max. */

@@ -157,7 +157,9 @@ fun EcranAccueil(
     enCours: SeanceEnCours? = null,
     jourEnCours: JourProgramme? = null,
     onReprendre: () -> Unit = {},
-    onAbandonnerEnCours: () -> Unit = {}
+    onAbandonnerEnCours: () -> Unit = {},
+    // v4.4 : séance improvisée, sans programme (on choisit les exercices dans le Coach).
+    onSeanceLibre: () -> Unit = {}
 ) {
     // Logique inchangée (v4.0) : repos calendaire + séances manquées →
     // prochaine séance LOGIQUE de la rotation, jamais d'empilement.
@@ -290,9 +292,10 @@ fun EcranAccueil(
                         Column(Modifier.padding(16.dp)) {
                             Text("Séance en cours", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextePrincipal)
                             Spacer(Modifier.height(2.dp))
-                            val exoNum = minOf(enCours.indexExo + 1, jourEnCours.exercices.size)
+                            val totalExos = jourEnCours.exercices.size + enCours.ajouts.size
+                            val exoNum = minOf(enCours.indexExo + 1, totalExos)
                             Text(
-                                "${enCours.nomJour} · exercice $exoNum sur ${jourEnCours.exercices.size} · ${enCours.logs.size} série(s) faite(s)",
+                                "${enCours.nomJour} · exercice $exoNum sur $totalExos · ${enCours.logs.size} série(s) faite(s)",
                                 color = TexteDoux, fontSize = 13.sp
                             )
                             Spacer(Modifier.height(12.dp))
@@ -474,6 +477,13 @@ fun EcranAccueil(
                     TextButton(onClick = { onDemarrer(Programme.versionExpress(jourHeros)) }) {
                         Text("Pas le temps ? Séance express 30 min", color = TexteDoux, fontSize = 13.sp)
                     }
+                }
+            }
+        }
+        item {
+            EntreeCascade(6) {
+                TextButton(onClick = onSeanceLibre) {
+                    Text("Séance libre : choisis tes exercices", color = TexteDoux, fontSize = 13.sp)
                 }
             }
         }

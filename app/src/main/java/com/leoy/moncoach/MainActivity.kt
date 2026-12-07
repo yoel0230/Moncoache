@@ -333,7 +333,7 @@ class MainActivity : ComponentActivity() {
                                         onReprendre = {
                                             val snap = enCours
                                             val etat = if (snap != null && jourEnCours != null)
-                                                EtatSeance.restaurer(jourEnCours, snap, p) else null
+                                                EtatSeance.restaurer(jourEnCours, snap, p, historique = historique) else null
                                             if (etat == null) {
                                                 terminerEnCours() // instantané inutilisable : on l'oublie
                                             } else {
@@ -343,6 +343,13 @@ class MainActivity : ComponentActivity() {
                                             }
                                         },
                                         onAbandonnerEnCours = { terminerEnCours() },
+                                        onSeanceLibre = {
+                                            terminerEnCours()
+                                            val etat = EtatSeance(Programme.jourParNom(programme, Programme.NOM_SEANCE_LIBRE)!!)
+                                            etat.autocollants = autocollants
+                                            seance = etat
+                                            onglet = Onglet.SEANCE
+                                        },
                                         onDemarrer = { jour ->
                                             terminerEnCours() // nouvelle séance : l'ancien instantané est caduc
                                             val etat = EtatSeance(jour)
