@@ -77,10 +77,19 @@ class MonCoachV8Test {
         val racines = listOf(File("src/main/assets/compagnons"), File("app/src/main/assets/compagnons"))
         val dossier = racines.firstOrNull { it.isDirectory }
         assertNotNull("Le dossier assets/compagnons doit exister", dossier)
+        assertEquals(13, Compagnons.tousLesAssets().size)
         Compagnons.tousLesAssets().forEach { asset ->
             val f = File(dossier, asset)
             assertTrue("Asset manquant : ${f.path}", f.isFile && f.length() > 1000L)
         }
+        // Aucun doublon Stade 3 vs Stade 5 pour Pyrox, Voltix et Terrok ; Voltix a 4 skins distincts (St. 1, 2, 3, 5)
+        assertTrue(Compagnons.stadePour(EspeceCompagnon.PYROX, 3).assetNom != Compagnons.stadePour(EspeceCompagnon.PYROX, 5).assetNom)
+        assertTrue(Compagnons.stadePour(EspeceCompagnon.VOLTIX, 3).assetNom != Compagnons.stadePour(EspeceCompagnon.VOLTIX, 5).assetNom)
+        assertTrue(Compagnons.stadePour(EspeceCompagnon.TERROK, 3).assetNom != Compagnons.stadePour(EspeceCompagnon.TERROK, 5).assetNom)
+        assertEquals(
+            4,
+            listOf(1, 2, 3, 5).map { Compagnons.stadePour(EspeceCompagnon.VOLTIX, it).assetNom }.distinct().size
+        )
     }
 
     @Test

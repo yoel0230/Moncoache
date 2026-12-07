@@ -42,7 +42,8 @@ data class StadeInfo(
     val palierSemaines: Double,
     val assetNom: String,
     val anneauxOrbitaux: Int,
-    val description: String
+    val description: String,
+    val varianteVisuelle: Boolean = false
 )
 
 data class EtatCompagnon(
@@ -70,33 +71,33 @@ object Compagnons {
         EspeceCompagnon.PYROX to listOf(
             StadeInfo(0, "Œuf Énergétique", PALIERS[0], "comp_oeuf_energie.jpg", 0, "Un œuf ancien qui s'illumine à chaque séance terminée."),
             StadeInfo(1, "Étinçoux", PALIERS[1], "comp_pyrox_1.jpg", 0, "Lionceau solaire curieux dont la flamme grandit avec ton élan."),
-            StadeInfo(2, "Féliflam", PALIERS[2], "comp_pyrox_1.jpg", 1, "Ses appuis se renforcent et un anneau doré entoure sa foulée."),
+            StadeInfo(2, "Féliflam", PALIERS[2], "comp_pyrox_1.jpg", 1, "Ses appuis se renforcent et un anneau doré entoure sa foulée.", varianteVisuelle = true),
             StadeInfo(3, "Léotitan", PALIERS[3], "comp_pyrox_3.jpg", 0, "Guerrier à crinière ardente et armure de braise forgée par la régularité."),
-            StadeInfo(4, "Solarius", PALIERS[4], "comp_pyrox_3.jpg", 2, "Maîtrise la double orbite thermique aux portes de la forme légendaire."),
+            StadeInfo(4, "Solarius", PALIERS[4], "comp_pyrox_3.jpg", 2, "Maîtrise la double orbite thermique aux portes de la forme légendaire.", varianteVisuelle = true),
             StadeInfo(5, "Apex Solaire", PALIERS[5], "comp_pyrox_5.jpg", 1, "Gardien mythique couronné d'un halo solaire éternel.")
         ),
         EspeceCompagnon.VOLTIX to listOf(
             StadeInfo(0, "Œuf Énergétique", PALIERS[0], "comp_oeuf_energie.jpg", 0, "Des étincelles lime parcourent la coquille avant l'éclosion."),
             StadeInfo(1, "Zéphyrin", PALIERS[1], "comp_voltix_1.jpg", 0, "Renardeau électrique vif qui adore les séries dynamiques."),
-            StadeInfo(2, "Véloce", PALIERS[2], "comp_voltix_1.jpg", 1, "Son champ statique trace une orbite cinétique lumineuse."),
-            StadeInfo(3, "Fulgugriffe", PALIERS[3], "comp_voltix_5.jpg", 0, "Déploie ses premières ailes plasma pour les séances rythmées."),
-            StadeInfo(4, "Stratos", PALIERS[4], "comp_voltix_5.jpg", 2, "Fend l'air grâce à un double flux électrique maîtrisé."),
+            StadeInfo(2, "Véloce", PALIERS[2], "comp_voltix_2.jpg", 1, "Son champ statique trace une orbite cinétique lumineuse."),
+            StadeInfo(3, "Fulgugriffe", PALIERS[3], "comp_voltix_3.jpg", 0, "Lynx-éclair athlétique aux gantelets de foudre et queue en éclair."),
+            StadeInfo(4, "Stratos", PALIERS[4], "comp_voltix_3.jpg", 2, "Fend l'air grâce à un double flux électrique maîtrisé.", varianteVisuelle = true),
             StadeInfo(5, "Tempête Astrale", PALIERS[5], "comp_voltix_5.jpg", 1, "Griffon-renard supersonique aux ailes de foudre et double queue plasma.")
         ),
         EspeceCompagnon.TERROK to listOf(
             StadeInfo(0, "Œuf Énergétique", PALIERS[0], "comp_oeuf_energie.jpg", 0, "Un noyau cristallin bat paisiblement dans cet œuf taillé pour durer."),
             StadeInfo(1, "Galetou", PALIERS[1], "comp_terrok_1.jpg", 0, "Ourson de basalte calme dont la gemme s'éclaire à chaque effort."),
-            StadeInfo(2, "Rocours", PALIERS[2], "comp_terrok_1.jpg", 1, "Ses cristaux dorsaux gagnent en éclat et stabilisent son aura."),
-            StadeInfo(3, "Bastion", PALIERS[3], "comp_terrok_5.jpg", 0, "Armure minérale solide et posture ancrée pour durer dans le temps."),
-            StadeInfo(4, "Monolithe", PALIERS[4], "comp_terrok_5.jpg", 2, "Son cœur d'émeraude vibre en harmonie après deux mois de constance."),
+            StadeInfo(2, "Rocours", PALIERS[2], "comp_terrok_1.jpg", 1, "Ses cristaux dorsaux gagnent en éclat et stabilisent son aura.", varianteVisuelle = true),
+            StadeInfo(3, "Bastion", PALIERS[3], "comp_terrok_3.jpg", 0, "Guerrier de basalte agile doté de brassards minéraux et d'épaules d'émeraude."),
+            StadeInfo(4, "Monolithe", PALIERS[4], "comp_terrok_3.jpg", 2, "Son cœur d'émeraude vibre en harmonie après deux mois de constance.", varianteVisuelle = true),
             StadeInfo(5, "Colosse Émeraude", PALIERS[5], "comp_terrok_5.jpg", 1, "Titan protecteur bienveillant, emblème d'une assiduité exemplaire.")
         ),
         EspeceCompagnon.AQUALYS to listOf(
             StadeInfo(0, "Œuf Énergétique", PALIERS[0], "comp_oeuf_energie.jpg", 0, "Des perles nacrées flottent autour de cet œuf prêt à éclore."),
             StadeInfo(1, "Gouttelys", PALIERS[1], "comp_aqualys_1.jpg", 0, "Petit dragon-axolotl lumineux, doux et complice des entraînements en famille."),
-            StadeInfo(2, "Ondinor", PALIERS[2], "comp_aqualys_1.jpg", 1, "Ses branchies irisées tracent des ondes calmes à chaque semaine complète."),
-            StadeInfo(3, "Dracozen", PALIERS[3], "comp_aqualys_5.jpg", 0, "Prend son envol aquatique entre maîtrise, souffle et mobilité."),
-            StadeInfo(4, "Léviathan Doux", PALIERS[4], "comp_aqualys_5.jpg", 2, "Équilibre parfait entre effort intense et récupération sereine."),
+            StadeInfo(2, "Ondinor", PALIERS[2], "comp_aqualys_1.jpg", 1, "Ses branchies irisées tracent des ondes calmes à chaque semaine complète.", varianteVisuelle = true),
+            StadeInfo(3, "Dracozen", PALIERS[3], "comp_aqualys_5.jpg", 1, "Prend son envol aquatique entre maîtrise, souffle et reflets lagon.", varianteVisuelle = true),
+            StadeInfo(4, "Léviathan Doux", PALIERS[4], "comp_aqualys_5.jpg", 2, "Équilibre parfait entre effort intense et récupération sereine.", varianteVisuelle = true),
             StadeInfo(5, "Dragon Céleste", PALIERS[5], "comp_aqualys_5.jpg", 1, "Dragon serpentin légendaire ceint d'un anneau d'eau cristalline.")
         )
     )
