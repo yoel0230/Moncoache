@@ -197,17 +197,46 @@ object Programme {
     }
 
     private const val SUFFIXE_EXPRESS = " — Express 30 min"
+    const val NOM_ROUTINE_MOBILITE = "Routine Mobilité 5 min"
+
+    /** v6.0 : Routine mobilité 5 min pour les jours de repos (sans matériel, sans charge). */
+    fun routineMobilite(p: Profil): JourProgramme {
+        val ids = listOf("chat-vache", "mobilite-hanches", "mobilite-epaules", "etirement-ischios", "etirement-pectoraux")
+            .filter { id ->
+                val e = Bibliotheque.parId(id)
+                (!p.estJunior() || Bibliotheque.juniorSafe(e)) && !Bibliotheque.heurteLimite(e, p.limites)
+            }
+        val exos = ids.map { id ->
+            ExercicePlan(
+                exerciceId = id,
+                series = 1,
+                repsCible = 45,
+                repsLabel = "Tenir 0:45",
+                reposSec = 15,
+                chargeSuggereeKg = null,
+                dureeCibleSec = 45,
+                explication = "Mobilité douce pour garder ton élan sans fatiguer les muscles."
+            )
+        }
+        return JourProgramme(NOM_ROUTINE_MOBILITE, exos)
+    }
 
     /**
-     * v4.3 — Retrouve un jour du [programme] à partir de son nom, y compris la
-     * variante Express (« <nom> — Express 30 min », voir [versionExpress]).
-     * Sert à la reprise d'une séance en cours. Null si le jour n'existe plus.
+     * v4.3 / v6.0 — Retrouve un jour du [programme] à partir de son nom, y compris
+     * Express, Routine Mobilité, ou les variantes Bio-Mentor (« · Express / Dense »).
      */
-    fun jourParNom(programme: List<JourProgramme>, nom: String): JourProgramme? {
+    fun jourParNom(programme: List<JourProgramme>, nom: String, profil: Profil? = null): JourProgramme? {
         programme.firstOrNull { it.nom == nom }?.let { return it }
+        if (nom == NOM_ROUTINE_MOBILITE && profil != null) {
+            return routineMobilite(profil)
+        }
         if (nom.endsWith(SUFFIXE_EXPRESS)) {
             val base = nom.removeSuffix(SUFFIXE_EXPRESS)
             return programme.firstOrNull { it.nom == base }?.let { versionExpress(it) }
+        }
+        val baseBio = nom.substringBefore(" · Express ").substringBefore(" · Dense ")
+        if (baseBio != nom) {
+            return programme.firstOrNull { it.nom == baseBio }
         }
         return null
     }

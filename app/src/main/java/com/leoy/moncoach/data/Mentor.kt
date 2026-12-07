@@ -350,4 +350,29 @@ object Mentor {
         }
         return BilanSeanceMentor(titre = titre, messageMentor = msg, records = records, plateaux = plateaux)
     }
+
+    /**
+     * v6.0 : Prédiction RÉACTIVE en fin d'exercice à partir des séries que l'athlète
+     * vient juste de valider et du ressenti sélectionné à l'instant.
+     */
+    fun predireProchaineSeance(
+        exo: Exercice,
+        seriesFaites: List<SerieFaite>,
+        ressentiActuel: String?,
+        profil: Profil,
+        historiqueAvant: List<SeanceFaite>,
+        maintenantMillis: Long = System.currentTimeMillis()
+    ): Moteur.Cible {
+        if (seriesFaites.isEmpty()) {
+            return Moteur.cible(exo, profil, historiqueAvant, maintenantMillis)
+        }
+        val simulee = SeanceFaite(
+            dateMillis = maintenantMillis,
+            nomJour = "Séance actuelle",
+            dureeSec = 600,
+            series = seriesFaites,
+            ressentis = if (ressentiActuel != null) mapOf(exo.id to ressentiActuel) else emptyMap()
+        )
+        return Moteur.cible(exo, profil, listOf(simulee) + historiqueAvant, maintenantMillis)
+    }
 }

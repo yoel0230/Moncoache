@@ -206,3 +206,51 @@ val IconeHorloge: ImageVector = vecteur("Horloge") {
         lineTo(16.0f, 16.2f); lineTo(16.9f, 14.6f); lineTo(12.5f, 12.1f); close()
     }
 }
+
+/** Haut-parleur actif (Coach Vocal). */
+val IconeSon: ImageVector = vecteur("Son") {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(3.0f, 9.0f); lineTo(7.0f, 9.0f); lineTo(12.0f, 4.5f); lineTo(12.0f, 19.5f)
+        lineTo(7.0f, 15.0f); lineTo(3.0f, 15.0f); close()
+    }
+    path(
+        fill = null, stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2.0f, strokeLineCap = StrokeCap.Round
+    ) {
+        moveTo(15.5f, 8.5f); curveTo(17.0f, 10.0f, 17.0f, 14.0f, 15.5f, 15.5f)
+        moveTo(18.5f, 6.0f); curveTo(21.2f, 9.2f, 21.2f, 14.8f, 18.5f, 18.0f)
+    }
+}
+
+/** Haut-parleur coupé. */
+val IconeSonCoupe: ImageVector = vecteur("SonCoupe") {
+    path(fill = SolidColor(Color.Black)) {
+        moveTo(3.0f, 9.0f); lineTo(7.0f, 9.0f); lineTo(12.0f, 4.5f); lineTo(12.0f, 19.5f)
+        lineTo(7.0f, 15.0f); lineTo(3.0f, 15.0f); close()
+    }
+    path(
+        fill = null, stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2.1f, strokeLineCap = StrokeCap.Round
+    ) {
+        moveTo(16.0f, 9.0f); lineTo(21.0f, 15.0f)
+        moveTo(21.0f, 9.0f); lineTo(16.0f, 15.0f)
+    }
+}
+
+/** Duo / deux profils. */
+val IconeDuo: ImageVector = vecteur("Duo") {
+    path(fill = SolidColor(Color.Black)) {
+        // Personne gauche
+        moveTo(9.0f, 6.0f); curveTo(7.3f, 6.0f, 6.0f, 7.3f, 6.0f, 9.0f)
+        curveTo(6.0f, 10.7f, 7.3f, 12.0f, 9.0f, 12.0f); curveTo(10.7f, 12.0f, 12.0f, 10.7f, 12.0f, 9.0f)
+        curveTo(12.0f, 7.3f, 10.7f, 6.0f, 9.0f, 6.0f); close()
+        moveTo(3.5f, 18.5f); curveTo(3.5f, 15.6f, 6.0f, 14.0f, 9.0f, 14.0f)
+        curveTo(12.0f, 14.0f, 14.5f, 15.6f, 14.5f, 18.5f); lineTo(14.5f, 20.0f); lineTo(3.5f, 20.0f); close()
+        // Personne droite
+        moveTo(16.5f, 7.0f); curveTo(15.1f, 7.0f, 14.0f, 8.1f, 14.0f, 9.5f)
+        curveTo(14.0f, 10.9f, 15.1f, 12.0f, 16.5f, 12.0f); curveTo(17.9f, 12.0f, 19.0f, 10.9f, 19.0f, 9.5f)
+        curveTo(19.0f, 8.1f, 17.9f, 7.0f, 16.5f, 7.0f); close()
+        moveTo(15.2f, 14.3f); curveTo(18.0f, 14.6f, 20.5f, 16.0f, 20.5f, 18.5f)
+        lineTo(20.5f, 20.0f); lineTo(16.0f, 20.0f); lineTo(16.0f, 18.0f); close()
+    }
+}

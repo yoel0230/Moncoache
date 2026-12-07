@@ -1,0 +1,196 @@
+package com.leoy.moncoach.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.Autocollants
+import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Durees
+import com.leoy.moncoach.data.JourProgramme
+import com.leoy.moncoach.data.Mentor
+import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.SeanceFaite
+import kotlinx.coroutines.delay
+
+/**
+ * Écran de fin de séance : Debrief Mentor, records personnels, détection de plateau
+ * et étirements de retour au calme guidés au minuteur (30 s).
+ */
+@Composable
+internal fun EcranBilanSeance(
+    etat: EtatSeance,
+    profil: Profil,
+    historique: List<SeanceFaite>,
+    onAlerterFinEtirement: () -> Unit,
+    onTerminee: (SeanceFaite) -> Unit
+) {
+    val palette = MonCoachPalette
+    val duree = ((System.currentTimeMillis() - etat.debutMillis) / 1000).toInt().coerceAtLeast(1)
+    val volume = etat.logs.sumOf { it.reps * it.poidsKg }
+    val seancePreview = remember(etat.logs.size, duree) {
+        SeanceFaite(
+            System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
+            dureesParExercice = etat.dureesExo.toMap(),
+            ressentis = etat.ressentis.toMap()
+        )
+    }
+    val bilan = remember(seancePreview, historique.size) {
+        Mentor.analyserFinSeance(seancePreview, historique, profil)
+    }
+    val etirements = remember(etat.nomJour, etat.plans.size) {
+        Programme.etirements(JourProgramme(etat.nomJour, etat.plans.toList()))
+    }
+    var etirementActifId by remember { mutableStateOf<String?>(null) }
+    var etirementRestant by remember { mutableStateOf(30) }
+    var etirementsFaits by remember { mutableStateOf(emptySet<String>()) }
+
+    LaunchedEffect(etirementActifId) {
+        val id = etirementActifId ?: return@LaunchedEffect
+        etirementRestant = 30
+        while (etirementRestant > 0) {
+            delay(1000)
+            etirementRestant -= 1
+        }
+        onAlerterFinEtirement()
+        etirementsFaits = etirementsFaits + id
+        etirementActifId = null
+    }
+
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(bilan.titre, style = MaterialTheme.typography.headlineMedium, color = palette.vertEnergie)
+            Text(bilan.messageMentor, color = palette.textePrincipal, fontSize = 14.5.sp)
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StatCarteV2("Durée", "${duree / 60} min", palette.vertEnergie, Modifier.weight(1f))
+                if (profil.estJunior()) {
+                    StatCarteV2("Séries", "${etat.logs.size}", palette.orangeAccent, Modifier.weight(1f))
+                } else {
+                    StatCarteV2("Tonnage", "${formatMilliers(volume)} kg", palette.orangeAccent, Modifier.weight(1f))
+                }
+                StatCarteV2("Exercices", "${etat.logs.map { it.exerciceId }.distinct().size}", palette.bleuInfo, Modifier.weight(1f))
+            }
+
+            if (bilan.records.isNotEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(palette.vertEnergie.copy(alpha = 0.14f))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("NOUVEAUX RECORDS PERSONNELS", color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                        bilan.records.forEach { rec ->
+                            val labelRec = if (rec.estUnRM) "1RM estimé : ${fmtKg(rec.nouveauKg)} kg" else "Charge max : ${fmtKg(rec.nouveauKg)} kg"
+                            Text("• ${Bibliotheque.nomOuInconnu(rec.exerciceId)} — $labelRec (avant : ${fmtKg(rec.ancienKg)} kg)", color = palette.textePrincipal, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            if (bilan.plateaux.isNotEmpty()) {
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .background(palette.orangeAccent.copy(alpha = 0.14f))
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("CONSEIL DU MENTOR (PLATEAU)", color = palette.orangeAccent, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, letterSpacing = 1.sp)
+                        bilan.plateaux.forEach { alerte ->
+                            Text("• ${alerte.message}", color = palette.textePrincipal, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            if (etat.dureesExo.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Temps par exercice", color = palette.textePrincipal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    etat.dureesExo.entries.forEach { (id, sec) ->
+                        Text("• ${Bibliotheque.nomOuInconnu(id)} : ${Durees.format(sec)}", color = palette.texteDoux, fontSize = 13.sp)
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Retour au calme guidé (30 s par étirement)", color = palette.textePrincipal, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                etirements.forEach { et ->
+                    val enCoursEt = etirementActifId == et.id
+                    val faitEt = et.id in etirementsFaits
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(palette.surface2)
+                            .clickable { etirementActifId = if (enCoursEt) null else et.id }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(et.nom, color = palette.textePrincipal, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+                        Text(
+                            when {
+                                enCoursEt -> "${etirementRestant} s..."
+                                faitEt -> "Fait ✓"
+                                else -> "Go 30 s"
+                            },
+                            color = if (enCoursEt) palette.orangeAccent else palette.vertEnergie,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            style = StyleTabulaire
+                        )
+                    }
+                }
+            }
+
+            if (profil.estJunior() || (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty())) {
+                Column(Modifier.fillMaxWidth().padding(top = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (profil.estJunior()) {
+                        Text("★", fontSize = 40.sp, color = palette.orangeAccent)
+                        Text("+1 étoile gagnée !", color = palette.textePrincipal, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("Retrouve tes badges dans Progrès.", color = palette.texteDoux, fontSize = 13.5.sp)
+                    }
+                    if (Autocollants.concerne(profil) && etat.autocollants.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        Text("Autocollants gagnés : ${etat.autocollants.size} dans ton album — va les voir dans Progrès !", color = palette.textePrincipal, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+    Spacer(Modifier.height(16.dp))
+    BoutonPrincipal(
+        texte = "Enregistrer et retour à l'accueil",
+        onClick = {
+            onTerminee(
+                SeanceFaite(
+                    System.currentTimeMillis(), etat.nomJour, duree, etat.logs.toList(),
+                    dureesParExercice = etat.dureesExo.toMap(),
+                    ressentis = etat.ressentis.toMap()
+                )
+            )
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
+}

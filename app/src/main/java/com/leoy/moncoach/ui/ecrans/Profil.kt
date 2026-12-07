@@ -1,14 +1,11 @@
 package com.leoy.moncoach.ui
 
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,30 +13,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,67 +29,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
-import com.leoy.moncoach.data.Conseils
-import com.leoy.moncoach.data.Gamification
-import com.leoy.moncoach.data.MigrationProfil
 import com.leoy.moncoach.data.Equipement
-import com.leoy.moncoach.data.JourProgramme
-import com.leoy.moncoach.data.ModeSeance
-import com.leoy.moncoach.data.Niveau
-import com.leoy.moncoach.data.Objectif
-import com.leoy.moncoach.data.Profil
-import com.leoy.moncoach.data.Programme
+import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.SeanceFaite
-import com.leoy.moncoach.data.Stats
-import com.leoy.moncoach.data.Store
 import com.leoy.moncoach.data.StyleMentor
-import com.leoy.moncoach.data.TrancheAge
-import com.leoy.moncoach.ui.AnneauProgression
-import com.leoy.moncoach.ui.AvatarProfil
-import com.leoy.moncoach.ui.BoutonDegrade
-import com.leoy.moncoach.ui.CarteModerne
-import com.leoy.moncoach.ui.CouleursAvatar
-import com.leoy.moncoach.ui.DegradeHeros
-import com.leoy.moncoach.ui.EcranCoach
-import com.leoy.moncoach.ui.EcranExercices
-import com.leoy.moncoach.ui.EcranProgres
-import com.leoy.moncoach.ui.EcranSelectionProfils
-import com.leoy.moncoach.ui.EtatSeance
-import com.leoy.moncoach.ui.GifExercice
-import com.leoy.moncoach.ui.GrilleAlbum
-import com.leoy.moncoach.ui.IconeBarreFixe
-import com.leoy.moncoach.ui.IconeCoche
-import com.leoy.moncoach.ui.IconeGraphique
-import com.leoy.moncoach.ui.IconeHaltere
-import com.leoy.moncoach.ui.IconeHorloge
-import com.leoy.moncoach.ui.IconeVelo
-import com.leoy.moncoach.ui.MonCoachTheme
-import com.leoy.moncoach.ui.OrangeAccent
-import com.leoy.moncoach.ui.PastilleStreak
-import com.leoy.moncoach.ui.StatCarteV2
-import com.leoy.moncoach.ui.Surface2
-import com.leoy.moncoach.ui.TexteDoux
-import com.leoy.moncoach.ui.VertEnergie
-import com.leoy.moncoach.ui.BleuInfo
-import com.leoy.moncoach.ui.BordureLumineuse
-import com.leoy.moncoach.ui.Emeraude
-import com.leoy.moncoach.ui.RoseAccent
-import com.leoy.moncoach.ui.couleurAvatar
-import com.leoy.moncoach.ui.iconeAvatar
-import java.util.Calendar
 
 @Composable
 fun EcranProfil(
-    profil: Profil,
+    profil: ProfilSnapshotAlias,
     historique: List<SeanceFaite>,
     autocollants: Map<String, Autocollant>,
     plusieursProfils: Boolean,
@@ -116,23 +51,57 @@ fun EcranProfil(
     onChangerProfil: () -> Unit,
     onAjouterProfil: () -> Unit,
     onEffacerHistorique: () -> Unit,
-    // v4.0 : limites déclarées et restauration d'exclusions
     onLimitesChange: (Set<String>) -> Unit = {},
     onRestaurerExclusion: (String) -> Unit = {},
-    // v5.0 : personnalité du Coach-Mentor
-    onStyleMentorChange: (StyleMentor) -> Unit = {}
+    onStyleMentorChange: (StyleMentor) -> Unit = {},
+    onExporterJson: () -> String = { "" },
+    onImporterJson: (String) -> Result<Int> = { Result.success(0) }
 ) {
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val versionNom = remember(context) {
         try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "5.0.0"
-        } catch (_: Exception) { "5.0.0" }
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "6.0.0"
+        } catch (_: Exception) { "6.0.0" }
     }
     var confirmeEffacement by remember { mutableStateOf(false) }
     var montreAPropos by remember { mutableStateOf(false) }
     var montreCalculsMoteur by remember { mutableStateOf(false) }
     var montreSecuriteAge by remember { mutableStateOf(false) }
+    var statutSauvegarde by remember { mutableStateOf<String?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(onExporterJson().toByteArray(Charsets.UTF_8))
+                }
+                statutSauvegarde = "Sauvegarde JSON exportée avec succès !"
+            } catch (e: Exception) {
+                statutSauvegarde = "Échec de l'export : ${e.message ?: "erreur inconnue"}"
+            }
+        }
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val contenu = context.contentResolver.openInputStream(uri)?.use {
+                    it.bufferedReader(Charsets.UTF_8).readText()
+                } ?: ""
+                onImporterJson(contenu)
+                    .onSuccess { nb -> statutSauvegarde = "$nb profil(s) et historique(s) restauré(s) !" }
+                    .onFailure { e -> statutSauvegarde = "Fichier invalide : ${e.message ?: "format incorrect"}" }
+            } catch (e: Exception) {
+                statutSauvegarde = "Échec de lecture : ${e.message ?: "erreur inconnue"}"
+            }
+        }
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -158,7 +127,7 @@ fun EcranProfil(
             }
         }
         item {
-            CarteModerne(modifier = Modifier.fillMaxWidth()) {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Objectif : ${profil.objectif.label}")
                     Text("Niveau : ${profil.niveau.label}")
@@ -177,7 +146,7 @@ fun EcranProfil(
             }
         }
         item {
-            CarteModerne(modifier = Modifier.fillMaxWidth()) {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Personnalité du Coach-Mentor", fontWeight = FontWeight.Bold, color = VertEnergie)
                     if (profil.estJunior()) {
@@ -201,7 +170,7 @@ fun EcranProfil(
             }
         }
         item {
-            CarteModerne(modifier = Modifier.fillMaxWidth().clickable { montreCalculsMoteur = !montreCalculsMoteur }) {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { montreCalculsMoteur = !montreCalculsMoteur }) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Comment le moteur calcule tes séances", fontWeight = FontWeight.Bold, color = VertEnergie)
@@ -219,7 +188,7 @@ fun EcranProfil(
             }
         }
         item {
-            CarteModerne(modifier = Modifier.fillMaxWidth().clickable { montreSecuriteAge = !montreSecuriteAge }) {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { montreSecuriteAge = !montreSecuriteAge }) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Sécurité par âge, Junior & minuteurs", fontWeight = FontWeight.Bold, color = VertEnergie)
@@ -236,9 +205,8 @@ fun EcranProfil(
                 }
             }
         }
-        // v4.0 : limites / blessures déclarées
         item {
-            CarteModerne(modifier = Modifier.fillMaxWidth()) {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text("Mes limites (à éviter)", fontWeight = FontWeight.Bold, color = VertEnergie)
                     Text("Coche ce qui te gêne : le coach évitera les mouvements concernés et les remplacera, en te disant pourquoi.", fontSize = 12.sp, color = TexteDoux)
@@ -253,10 +221,9 @@ fun EcranProfil(
                 }
             }
         }
-        // v4.0 : exercices exclus par l'utilisateur (« Ne plus proposer »), réversibles ici
         if (profil.exercicesExclus.isNotEmpty()) {
             item {
-                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("Exercices que tu ne veux plus voir", fontWeight = FontWeight.Bold, color = VertEnergie)
                         profil.exercicesExclus.forEach { exoId ->
@@ -269,9 +236,33 @@ fun EcranProfil(
                 }
             }
         }
-        // v3.1 : album d'autocollants virtualisé dans le profil des Junior/Ado
         if (Autocollants.concerne(profil)) {
             sectionAlbum(profil, autocollants)
+        }
+        item {
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Sauvegarde souveraine (JSON)", fontWeight = FontWeight.Bold, color = VertEnergie)
+                    Text("Exporte ou restaure tous tes profils et historiques en un fichier local, sans compte ni serveur.", fontSize = 12.5.sp, color = TexteDoux)
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoutonSecondaire(
+                            texte = "Exporter",
+                            onClick = { exportLauncher.launch("moncoach-sauvegarde.json") },
+                            modifier = Modifier.weight(1f),
+                            hauteur = 46.dp
+                        )
+                        BoutonSecondaire(
+                            texte = "Importer",
+                            onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                            modifier = Modifier.weight(1f),
+                            hauteur = 46.dp
+                        )
+                    }
+                    statutSauvegarde?.let {
+                        Text(it, color = VertEnergie, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
         }
         item {
             BoutonPrincipal(
@@ -299,7 +290,7 @@ fun EcranProfil(
             BoutonSecondaire(texte = "À propos", onClick = { montreAPropos = !montreAPropos }, modifier = Modifier.fillMaxWidth())
             if (montreAPropos) {
                 Spacer(Modifier.height(8.dp))
-                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text("MonCoach $versionNom", fontWeight = FontWeight.Bold, color = VertEnergie)
                         Text("MonCoach fonctionne 100 % hors-ligne : aucun compte, aucun envoi de données. Chaque profil (parents et enfants) garde ses données séparées, sur l'appareil seulement.", fontSize = 13.sp)
@@ -321,3 +312,5 @@ fun EcranProfil(
         }
     }
 }
+
+private typealias ProfilSnapshotAlias = com.leoy.moncoach.data.Profil

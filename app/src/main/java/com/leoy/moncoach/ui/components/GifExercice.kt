@@ -2,8 +2,11 @@ package com.leoy.moncoach.ui
 
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.ImageDecoder
 import android.graphics.Movie
+import android.graphics.Paint
 import android.graphics.drawable.AnimatedImageDrawable
 import android.os.Build
 import android.os.SystemClock
@@ -21,10 +24,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Exercice
 import java.io.InputStream
 
@@ -85,11 +90,32 @@ private fun chargerGif(context: Context, asset: String): GifCharge {
     }
 }
 
+/** Matrice Dark Gym Cinema : transforme le fond blanc #FFFFFF des GIFs en #161E27 tout en préservant les teintes chaudes musculaires. */
+private fun creerFiltreDarkGym(): ColorMatrixColorFilter = ColorMatrixColorFilter(
+    ColorMatrix(
+        floatArrayOf(
+            0.283f, -0.567f, -0.567f, 0f, 238.75f,
+            -0.567f, 0.283f, -0.567f, 0f, 246.75f,
+            -0.567f, -0.567f, 0.283f, 0f, 255.75f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+)
+
 /** Vue de repli API 26-27 : dessine un Movie en boucle. Le film est remplaçable à chaud. */
+@Suppress("DEPRECATION")
 private class VueGifMovie(context: Context, movie: Movie) : View(context) {
     var film: Movie = movie
         private set
     private var debut: Long = 0L
+    private val paintSombre = Paint().apply { colorFilter = creerFiltreDarkGym() }
+    var appliquerSombre: Boolean = false
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
 
     /** Remplace le film affiché (changement d'exercice sur une vue réutilisée) et relance la boucle. */
     fun changerFilm(nouveau: Movie) {
@@ -111,7 +137,7 @@ private class VueGifMovie(context: Context, movie: Movie) : View(context) {
         canvas.save()
         canvas.translate((width - film.width() * echelle) / 2f, (height - film.height() * echelle) / 2f)
         canvas.scale(echelle, echelle)
-        film.draw(canvas, 0f, 0f)
+        film.draw(canvas, 0f, 0f, if (appliquerSombre) paintSombre else null)
         canvas.restore()
         // Boucle d'invalidation : tant que la vue est affichée, on redessine à chaque frame.
         if (isAttachedToWindow) invalidate()
@@ -121,7 +147,7 @@ private class VueGifMovie(context: Context, movie: Movie) : View(context) {
 /**
  * Affiche le VRAI GIF animé d'un exercice (asset « exercices/<id>.gif »).
  * Si le GIF est introuvable, affiche le personnage bâton historique en repli.
- * La vignette est strictement liée à [Exercice.id] : voir l'en-tête du fichier.
+ * v6.0 : cadrage intégral FIT_CENTER + mode Dark Gym Cinema sur thème sombre.
  */
 @Composable
 fun GifExercice(
@@ -133,7 +159,17 @@ fun GifExercice(
     hauteurFixe: Dp? = null
 ) {
     val context = LocalContext.current
+    val palette = MonCoachPalette
     val gif = remember(exercice.id) { chargerGif(context, exercice.gifAsset) }
+    val filtreSombre = remember { creerFiltreDarkGym() }
+    val utiliserDarkGym = palette.sombre && exercice.id !in Bibliotheque.animationsPhotoFreedb
+    val fondBoite = when {
+        !exercice.gifReel || gif is GifCharge.Absent -> palette.surface2
+        utiliserDarkGym -> Color(0xFF161E27)
+        exercice.id in Bibliotheque.animationsPhotoFreedb -> palette.surface2
+        else -> Color.White
+    }
+
     // key(id) : changer d'exercice jette l'ancienne vue native et en crée une neuve,
     // donc aucune vignette ne peut conserver l'image de l'exercice (ou du filtre) précédent.
     key(exercice.id) {
@@ -142,14 +178,15 @@ fun GifExercice(
                 .fillMaxWidth()
                 .then(if (hauteurFixe != null) Modifier.height(hauteurFixe) else Modifier.aspectRatio(if (compact) 1f else 1.35f))
                 .clip(RoundedCornerShape(if (compact) 14.dp else 20.dp))
-                .background(Surface2)
+                .background(fondBoite)
         ) {
             when (gif) {
                 is GifCharge.Anime -> AndroidView(
                     factory = { ctx ->
                         ImageView(ctx).apply {
-                            scaleType = ImageView.ScaleType.CENTER_CROP
+                            scaleType = ImageView.ScaleType.FIT_CENTER
                             tag = exercice.gifAsset
+                            colorFilter = if (utiliserDarkGym) filtreSombre else null
                             setImageDrawable(gif.drawable)
                             // Redémarre l'animation à chaque (ré)attache de la vue,
                             // l'arrête proprement quand elle sort de l'écran.
@@ -173,10 +210,12 @@ fun GifExercice(
                             vue.setImageDrawable(gif.drawable)
                             vue.tag = exercice.gifAsset
                         }
+                        vue.colorFilter = if (utiliserDarkGym) filtreSombre else null
                         if (!gif.drawable.isRunning) gif.drawable.start()
                     },
                     onRelease = { vue ->
                         (vue.drawable as? AnimatedImageDrawable)?.stop()
+                        vue.colorFilter = null
                         vue.setImageDrawable(null)
                         vue.tag = null
                     },
@@ -184,12 +223,18 @@ fun GifExercice(
                 )
 
                 is GifCharge.Film -> AndroidView(
-                    factory = { VueGifMovie(it, gif.movie).apply { tag = exercice.gifAsset } },
+                    factory = {
+                        VueGifMovie(it, gif.movie).apply {
+                            tag = exercice.gifAsset
+                            appliquerSombre = utiliserDarkGym
+                        }
+                    },
                     update = { vue ->
                         if (vue.tag != exercice.gifAsset) {
                             vue.changerFilm(gif.movie)
                             vue.tag = exercice.gifAsset
                         }
+                        vue.appliquerSombre = utiliserDarkGym
                         vue.invalidate()
                     },
                     modifier = Modifier.fillMaxSize()

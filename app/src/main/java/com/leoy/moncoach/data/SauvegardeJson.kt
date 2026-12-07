@@ -1,0 +1,316 @@
+package com.leoy.moncoach.data
+
+/**
+ * Sauvegarde souveraine 100 % Kotlin pur (zéro dépendance `org.json`) :
+ * exporte et réimporte tous les profils, historiques, autocollants et pesées
+ * au format JSON versionné (version 6).
+ */
+object SauvegardeJson {
+
+    private fun escJson(s: String): String = buildString(s.length + 8) {
+        append('"')
+        for (c in s) {
+            when (c) {
+                '"' -> append("\\\"")
+                '\\' -> append("\\\\")
+                '\n' -> append("\\n")
+                '\r' -> append("\\r")
+                '\t' -> append("\\t")
+                else -> if (c.code < 0x20) append("\\u%04x".format(c.code)) else append(c)
+            }
+        }
+        append('"')
+    }
+
+    private fun mapStrIntJson(m: Map<String, Int>): String =
+        m.entries.joinToString(",", "{", "}") { (k, v) -> "${escJson(k)}:$v" }
+
+    private fun mapStrStrJson(m: Map<String, String>): String =
+        m.entries.joinToString(",", "{", "}") { (k, v) -> "${escJson(k)}:${escJson(v)}" }
+
+    fun exporter(registre: RegistreProfils): String {
+        val profils = registre.profils()
+        val actifId = registre.idActif()
+        val vocal = registre.coachVocalActif()
+
+        return buildString {
+            append("{\n")
+            append("  \"version\": 6,\n")
+            append("  \"actifId\": ").append(if (actifId != null) escJson(actifId) else "null").append(",\n")
+            append("  \"coachVocal\": ").append(vocal).append(",\n")
+            append("  \"profils\": [\n")
+            profils.forEachIndexed { idxP, p ->
+                val hist = registre.historique(p.id)
+                val stickers = registre.autocollants(p.id)
+                val pesees = registre.pesees(p.id)
+                append("    {\n")
+                append("      \"id\": ").append(escJson(p.id)).append(",\n")
+                append("      \"prenom\": ").append(escJson(p.prenom)).append(",\n")
+                append("      \"objectif\": ").append(escJson(p.objectif.name)).append(",\n")
+                append("      \"niveau\": ").append(escJson(p.niveau.name)).append(",\n")
+                append("      \"equipement\": ").append(escJson(p.equipement.name)).append(",\n")
+                append("      \"joursParSemaine\": ").append(p.joursParSemaine).append(",\n")
+                append("      \"age\": ").append(p.age?.toString() ?: "null").append(",\n")
+                append("      \"poidsKg\": ").append(p.poidsKg?.toString() ?: "null").append(",\n")
+                append("      \"couleurIndex\": ").append(p.couleurIndex).append(",\n")
+                append("      \"iconeIndex\": ").append(p.iconeIndex).append(",\n")
+                append("      \"veloStationnaire\": ").append(p.veloStationnaire).append(",\n")
+                append("      \"barreFixe\": ").append(p.barreFixe).append(",\n")
+                append("      \"exercicesExclus\": ").append(p.exercicesExclus.joinToString(",", "[", "]") { escJson(it) }).append(",\n")
+                append("      \"limites\": ").append(p.limites.joinToString(",", "[", "]") { escJson(it) }).append(",\n")
+                append("      \"debutCycleMillis\": ").append(p.debutCycleMillis).append(",\n")
+                append("      \"styleMentor\": ").append(escJson(p.styleMentor.name)).append(",\n")
+                append("      \"historique\": [\n")
+                hist.forEachIndexed { idxH, s ->
+                    append("        {")
+                    append("\"dateMillis\":${s.dateMillis},")
+                    append("\"nomJour\":${escJson(s.nomJour)},")
+                    append("\"dureeSec\":${s.dureeSec},")
+                    append("\"series\":[")
+                    append(s.series.joinToString(",") { "{\"exerciceId\":${escJson(it.exerciceId)},\"reps\":${it.reps},\"poidsKg\":${it.poidsKg}}" })
+                    append("],")
+                    append("\"dureesParExercice\":${mapStrIntJson(s.dureesParExercice)},")
+                    append("\"ressentis\":${mapStrStrJson(s.ressentis)}")
+                    append("}")
+                    if (idxH < hist.lastIndex) append(",")
+                    append("\n")
+                }
+                append("      ],\n")
+                append("      \"autocollants\": [\n")
+                val stickList = stickers.values.toList()
+                stickList.forEachIndexed { idxA, a ->
+                    append("        {\"exerciceId\":${escJson(a.exerciceId)},\"compteur\":${a.compteur},\"dernierGainMillis\":${a.dernierGainMillis}}")
+                    if (idxA < stickList.lastIndex) append(",")
+                    append("\n")
+                }
+                append("      ],\n")
+                append("      \"pesees\": [\n")
+                pesees.forEachIndexed { idxW, w ->
+                    append("        {\"dateMillis\":${w.dateMillis},\"poidsKg\":${w.poidsKg}}")
+                    if (idxW < pesees.lastIndex) append(",")
+                    append("\n")
+                }
+                append("      ]\n")
+                append("    }")
+                if (idxP < profils.lastIndex) append(",")
+                append("\n")
+            }
+            append("  ]\n")
+            append("}\n")
+        }
+    }
+
+    fun importer(registre: RegistreProfils, json: String): Result<Int> = runCatching {
+        val root = ParseurJson(json).parseObject()
+        val version = (root["version"] as? Number)?.toInt() ?: error("Champ 'version' manquant")
+        require(version in 1..6) { "Version de sauvegarde non supportée : $version" }
+
+        @Suppress("UNCHECKED_CAST")
+        val profilsRaw = root["profils"] as? List<Map<String, Any?>> ?: error("Liste 'profils' invalide")
+        require(profilsRaw.isNotEmpty()) { "Aucun profil dans la sauvegarde" }
+
+        var importes = 0
+        val nouveauxIds = mutableListOf<String>()
+        for (pMap in profilsRaw) {
+            val idBrut = (pMap["id"] as? String).orEmpty()
+            val objectif = Objectif.valueOf((pMap["objectif"] as? String) ?: Objectif.FORME.name)
+            val niveau = Niveau.valueOf((pMap["niveau"] as? String) ?: Niveau.DEBUTANT.name)
+            val equipement = Equipement.valueOf((pMap["equipement"] as? String) ?: Equipement.SALLE.name)
+            val style = (pMap["styleMentor"] as? String)?.let {
+                try { StyleMentor.valueOf(it) } catch (_: Exception) { null }
+            } ?: StyleMentor.BIENVEILLANT
+
+            @Suppress("UNCHECKED_CAST")
+            val exclus = (pMap["exercicesExclus"] as? List<Any?>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+            @Suppress("UNCHECKED_CAST")
+            val limites = (pMap["limites"] as? List<Any?>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
+
+            val profil = Profil(
+                objectif = objectif,
+                niveau = niveau,
+                equipement = equipement,
+                joursParSemaine = (pMap["joursParSemaine"] as? Number)?.toInt() ?: 3,
+                age = (pMap["age"] as? Number)?.toInt(),
+                poidsKg = (pMap["poidsKg"] as? Number)?.toDouble(),
+                id = idBrut,
+                prenom = (pMap["prenom"] as? String).orEmpty(),
+                couleurIndex = (pMap["couleurIndex"] as? Number)?.toInt() ?: 0,
+                iconeIndex = (pMap["iconeIndex"] as? Number)?.toInt() ?: 0,
+                veloStationnaire = (pMap["veloStationnaire"] as? Boolean) ?: false,
+                barreFixe = (pMap["barreFixe"] as? Boolean) ?: false,
+                exercicesExclus = exclus,
+                limites = limites,
+                debutCycleMillis = (pMap["debutCycleMillis"] as? Number)?.toLong() ?: 0L,
+                styleMentor = style
+            )
+            val sauve = registre.sauverProfil(profil)
+            nouveauxIds.add(sauve.id)
+
+            registre.effacerHistorique(sauve.id)
+            @Suppress("UNCHECKED_CAST")
+            val histRaw = pMap["historique"] as? List<Map<String, Any?>> ?: emptyList()
+            for (hMap in histRaw) {
+                @Suppress("UNCHECKED_CAST")
+                val seriesRaw = hMap["series"] as? List<Map<String, Any?>> ?: emptyList()
+                val series = seriesRaw.map { sMap ->
+                    SerieFaite(
+                        exerciceId = (sMap["exerciceId"] as? String).orEmpty(),
+                        reps = (sMap["reps"] as? Number)?.toInt() ?: 0,
+                        poidsKg = (sMap["poidsKg"] as? Number)?.toDouble() ?: 0.0
+                    )
+                }
+                @Suppress("UNCHECKED_CAST")
+                val dureesRaw = hMap["dureesParExercice"] as? Map<String, Any?> ?: emptyMap()
+                val durees = dureesRaw.mapNotNull { (k, v) -> (v as? Number)?.toInt()?.let { k to it } }.toMap()
+                @Suppress("UNCHECKED_CAST")
+                val ressRaw = hMap["ressentis"] as? Map<String, Any?> ?: emptyMap()
+                val ress = ressRaw.mapNotNull { (k, v) -> (v as? String)?.let { k to it } }.toMap()
+
+                registre.ajouterSeance(
+                    sauve.id,
+                    SeanceFaite(
+                        dateMillis = (hMap["dateMillis"] as? Number)?.toLong() ?: 0L,
+                        nomJour = (hMap["nomJour"] as? String).orEmpty(),
+                        dureeSec = (hMap["dureeSec"] as? Number)?.toInt() ?: 0,
+                        series = series,
+                        dureesParExercice = durees,
+                        ressentis = ress
+                    )
+                )
+            }
+
+            @Suppress("UNCHECKED_CAST")
+            val stickersRaw = pMap["autocollants"] as? List<Map<String, Any?>> ?: emptyList()
+            val stickers = stickersRaw.mapNotNull { aMap ->
+                val eid = aMap["exerciceId"] as? String ?: return@mapNotNull null
+                eid to Autocollant(
+                    exerciceId = eid,
+                    compteur = (aMap["compteur"] as? Number)?.toInt() ?: 1,
+                    dernierGainMillis = (aMap["dernierGainMillis"] as? Number)?.toLong() ?: 0L
+                )
+            }.toMap()
+            registre.sauverAutocollants(sauve.id, stickers)
+
+            @Suppress("UNCHECKED_CAST")
+            val peseesRaw = pMap["pesees"] as? List<Map<String, Any?>> ?: emptyList()
+            val pesees = peseesRaw.mapNotNull { wMap ->
+                val d = (wMap["dateMillis"] as? Number)?.toLong() ?: return@mapNotNull null
+                val kg = (wMap["poidsKg"] as? Number)?.toDouble() ?: return@mapNotNull null
+                Pesee(d, kg)
+            }
+            registre.sauverPesees(sauve.id, pesees)
+            importes++
+        }
+
+        val actifImporte = root["actifId"] as? String
+        if (actifImporte != null && actifImporte in nouveauxIds) {
+            registre.definirActif(actifImporte)
+        } else if (nouveauxIds.isNotEmpty()) {
+            registre.definirActif(nouveauxIds.first())
+        }
+        (root["coachVocal"] as? Boolean)?.let { registre.definirCoachVocal(it) }
+        importes
+    }
+
+    private class ParseurJson(private val src: String) {
+        private var pos = 0
+
+        private fun skipWs() {
+            while (pos < src.length && src[pos].isWhitespace()) pos++
+        }
+
+        private fun peek(): Char {
+            skipWs()
+            if (pos >= src.length) error("Fin de JSON inattendue")
+            return src[pos]
+        }
+
+        fun parseObject(): Map<String, Any?> {
+            skipWs()
+            require(pos < src.length && src[pos] == '{') { "Objet JSON attendu à $pos" }
+            pos++
+            val map = linkedMapOf<String, Any?>()
+            if (peek() == '}') { pos++; return map }
+            while (true) {
+                val key = parseString()
+                skipWs()
+                require(pos < src.length && src[pos] == ':') { "':' attendu à $pos" }
+                pos++
+                map[key] = parseValue()
+                when (peek()) {
+                    ',' -> pos++
+                    '}' -> { pos++; return map }
+                    else -> error("',' ou '}' attendu à $pos")
+                }
+            }
+        }
+
+        private fun parseArray(): List<Any?> {
+            skipWs()
+            require(pos < src.length && src[pos] == '[') { "Tableau JSON attendu à $pos" }
+            pos++
+            val list = mutableListOf<Any?>()
+            if (peek() == ']') { pos++; return list }
+            while (true) {
+                list.add(parseValue())
+                when (peek()) {
+                    ',' -> pos++
+                    ']' -> { pos++; return list }
+                    else -> error("',' ou ']' attendu à $pos")
+                }
+            }
+        }
+
+        private fun parseValue(): Any? = when (peek()) {
+            '{' -> parseObject()
+            '[' -> parseArray()
+            '"' -> parseString()
+            't' -> { require(src.startsWith("true", pos)); pos += 4; true }
+            'f' -> { require(src.startsWith("false", pos)); pos += 5; false }
+            'n' -> { require(src.startsWith("null", pos)); pos += 4; null }
+            else -> parseNumber()
+        }
+
+        private fun parseString(): String {
+            skipWs()
+            require(pos < src.length && src[pos] == '"') { "Chaîne attendue à $pos" }
+            pos++
+            val sb = StringBuilder()
+            while (pos < src.length) {
+                val c = src[pos++]
+                when (c) {
+                    '"' -> return sb.toString()
+                    '\\' -> {
+                        if (pos >= src.length) error("Échappement incomplet")
+                        when (val e = src[pos++]) {
+                            '"' -> sb.append('"')
+                            '\\' -> sb.append('\\')
+                            '/' -> sb.append('/')
+                            'b' -> sb.append('\b')
+                            'f' -> sb.append('\u000C')
+                            'n' -> sb.append('\n')
+                            'r' -> sb.append('\r')
+                            't' -> sb.append('\t')
+                            'u' -> {
+                                val hex = src.substring(pos, pos + 4)
+                                sb.append(hex.toInt(16).toChar())
+                                pos += 4
+                            }
+                            else -> sb.append(e)
+                        }
+                    }
+                    else -> sb.append(c)
+                }
+            }
+            error("Chaîne non terminée")
+        }
+
+        private fun parseNumber(): Number {
+            skipWs()
+            val start = pos
+            while (pos < src.length && (src[pos].isDigit() || src[pos] in "-+.eE")) pos++
+            val txt = src.substring(start, pos)
+            return if ('.' in txt || 'e' in txt || 'E' in txt) txt.toDouble() else txt.toLong()
+        }
+    }
+}

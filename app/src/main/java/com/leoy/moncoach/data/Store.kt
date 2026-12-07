@@ -40,6 +40,9 @@ class RegistreProfils(private val e: Entrepot) {
         fun cleAutocollants(id: String) = "v3_stickers_$id"
         // v4.3 : instantané de la séance en cours (un seul par profil).
         fun cleEnCours(id: String) = "v3_live_$id"
+        // v6.0 : journal des pesées corporelles par profil et préférence Coach Vocal.
+        fun clePesees(id: String) = "v3_poids_$id"
+        const val CLE_VOCAL = "v6_vocal"
         /** Au-delà de cette durée sans mise à jour, un instantané est considéré périmé (12 h). */
         const val VALIDITE_EN_COURS_MS = 12 * 3_600_000L
     }
@@ -149,6 +152,7 @@ class RegistreProfils(private val e: Entrepot) {
         e.supprimer(cleMode(id))
         e.supprimer(cleAutocollants(id))
         e.supprimer(cleEnCours(id))
+        e.supprimer(clePesees(id))
         if (idActif() == id) definirActif(profils().first().id)
         return true
     }
@@ -260,6 +264,35 @@ class RegistreProfils(private val e: Entrepot) {
 
     fun effacerEnCours(id: String) { e.supprimer(cleEnCours(id)) }
 
+    // ---- v6.0 : Pesées corporelles (namespacées par profil) & Coach Vocal ----
+    fun pesees(id: String): List<Pesee> {
+        val brut = e.lire(clePesees(id)) ?: return emptyList()
+        return brut.lines().filter { it.isNotBlank() }.mapNotNull { ligne ->
+            try {
+                val c = ligne.split("|")
+                Pesee(c[0].toLong(), c[1].toDouble())
+            } catch (_: Exception) { null }
+        }.sortedByDescending { it.dateMillis }
+    }
+
+    fun ajouterPesee(id: String, pesee: Pesee) {
+        val maj = (listOf(pesee) + pesees(id))
+            .distinctBy { Dates.jourEpochLocal(it.dateMillis) }
+            .sortedByDescending { it.dateMillis }
+        e.ecrire(clePesees(id), maj.joinToString("\n") { "${it.dateMillis}|${it.poidsKg}" })
+    }
+
+    fun sauverPesees(id: String, liste: List<Pesee>) {
+        if (liste.isEmpty()) {
+            e.supprimer(clePesees(id))
+        } else {
+            e.ecrire(clePesees(id), liste.sortedByDescending { it.dateMillis }.joinToString("\n") { "${it.dateMillis}|${it.poidsKg}" })
+        }
+    }
+
+    fun coachVocalActif(): Boolean = e.lire(CLE_VOCAL)?.toBoolean() ?: false
+    fun definirCoachVocal(actif: Boolean) { e.ecrire(CLE_VOCAL, actif.toString()) }
+
     /**
      * Migration v2 -> v3 : le profil unique hérité devient le premier profil
      * (id « profil-1 », prénom « Moi » modifiable), avec son historique rattaché.
@@ -360,6 +393,10 @@ class Store(context: Context) {
     fun sauverEnCours(id: String, s: SeanceEnCours) = registre.sauverEnCours(id, s)
     fun chargerEnCours(id: String): SeanceEnCours? = registre.enCours(id)
     fun effacerEnCours(id: String) = registre.effacerEnCours(id)
+    fun chargerPesees(id: String): List<Pesee> = registre.pesees(id)
+    fun ajouterPesee(id: String, p: Pesee) = registre.ajouterPesee(id, p)
+    fun coachVocalActif(): Boolean = registre.coachVocalActif()
+    fun definirCoachVocal(actif: Boolean) = registre.definirCoachVocal(actif)
 
     // ---- API compatible (profil actif) ----
     fun chargerProfil(): Profil? = registre.profilActif()
@@ -416,4 +453,26 @@ object Stats {
     }
 
     private fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
+
+    /** v6.0 : Force relative (1RM Epley / poids corporel) sur les mouvements clés. */
+    fun scoreForceRelatif(hist: List<SeanceFaite>, poidsCorporelKg: Double?): List<PalierForceRelatif> {
+        val pc = poidsCorporelKg?.takeIf { it > 0.0 } ?: return emptyList()
+        val cles = listOf(
+            "squat-barre", "dev-couche-barre", "souleve-roumain-barre",
+            "dev-militaire-barre", "rowing-barre", "dev-couche-halteres", "goblet-squat"
+        )
+        return cles.mapNotNull { id ->
+            val unRm = hist.flatMap { it.series }
+                .filter { it.exerciceId == id && it.poidsKg > 0.0 }
+                .maxOfOrNull { Moteur.unRM(it.poidsKg, it.reps) } ?: return@mapNotNull null
+            val ratio = unRm / pc
+            val label = when {
+                ratio >= 1.75 -> "Élite"
+                ratio >= 1.25 -> "Athlète"
+                ratio >= 0.85 -> "Confirmé"
+                else -> "Débutant"
+            }
+            PalierForceRelatif(id, ratio, label, unRm)
+        }.sortedByDescending { it.ratioPC }
+    }
 }

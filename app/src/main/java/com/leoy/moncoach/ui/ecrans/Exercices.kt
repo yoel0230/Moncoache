@@ -1,5 +1,6 @@
 package com.leoy.moncoach.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,6 +94,7 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
         }
 
     if (detail != null) {
+        BackHandler { detail = null }
         val e = detail!!
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
             OutlinedButton(onClick = { detail = null }) {
@@ -194,7 +196,7 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp)) {
         Text("Bibliothèque", style = MaterialTheme.typography.headlineLarge)
         Text(
-            "${liste.size} exercices animés — " + when (lieuFiltre) {
+            "${liste.size} exercice${if (liste.size > 1) "s" else ""} animé${if (liste.size > 1) "s" else ""} — " + when (lieuFiltre) {
                 com.leoy.moncoach.data.ModeSeance.SALLE -> "Salle de sport"
                 com.leoy.moncoach.data.ModeSeance.SANS_MATERIEL -> "Sans matériel"
                 else -> "Tous les lieux"
@@ -280,7 +282,7 @@ fun EcranExercices(equipement: Equipement, profil: Profil, modeInitial: com.leoy
                         Spacer(Modifier.height(5.dp))
                         PuceGroupe(e.groupe)
                         Spacer(Modifier.height(5.dp))
-                        Text("Suggéré : ${Conseils.chargeLabel(e, profil)}", color = OrangeAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Suggéré : ${Conseils.chargeLabel(e, profil)}", color = TexteDoux, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         if (!e.gifReel) Text("Schéma animé", color = TexteDoux, fontSize = 11.sp)
                     }
                 }

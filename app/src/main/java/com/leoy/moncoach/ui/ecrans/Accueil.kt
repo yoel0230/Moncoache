@@ -21,11 +21,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -70,6 +77,14 @@ internal fun pastilleAjustement(explication: String): Pair<String, Color> {
     if (explication.contains("baisse", ignoreCase = true)) return "Baisse" to TexteDoux
     if (explication.contains("décharge", ignoreCase = true)) return "Décharge" to TexteDoux
     return "Adapté" to VertEnergie
+}
+
+internal fun nettoyerExplicationPastille(explication: String): String {
+    return explication
+        .replace(Regex("""^[+\-−][0-9]+(?:[.,][0-9]+)?\s*(?:kg|%|s|rep)\s*:\s*""", RegexOption.IGNORE_CASE), "")
+        .replace(Regex("""^Une série de moins\s*:\s*""", RegexOption.IGNORE_CASE), "")
+        .trim()
+        .replaceFirstChar { it.lowercase() }
 }
 
 internal fun jourEpoch(millis: Long): Long = Dates.jourEpochLocal(millis)
@@ -139,6 +154,7 @@ private fun JourSemaine(initiale: String, fait: Boolean, aujourdhui: Boolean, fu
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EcranAccueil(
     profil: Profil,
@@ -155,10 +171,14 @@ fun EcranAccueil(
     jourEnCours: JourProgramme? = null,
     onReprendre: () -> Unit = {},
     onAbandonnerEnCours: () -> Unit = {},
-    // v5.0 : check-in bio-mentor (forme, temps dispo, raideur passagère)
+    // v5.0 / v6.0 : check-in bio-mentor, séance libre, séance duo
     checkIn: CheckInJour = CheckInJour(),
-    onCheckInChange: (CheckInJour) -> Unit = {}
+    onCheckInChange: (CheckInJour) -> Unit = {},
+    onOuvrirSeanceLibre: () -> Unit = {},
+    onDemarrerDuo: (Profil) -> Unit = {}
 ) {
+    var montreSheetBio by remember { mutableStateOf(false) }
+    var montreChoixDuo by remember { mutableStateOf(false) }
     // Logique inchangée (v4.0) : repos calendaire + séances manquées →
     // prochaine séance LOGIQUE de la rotation, jamais d'empilement.
     val indexAujourdhui = Programme.indexJourAujourdhui(profil) ?: Programme.indexJourSuggere(profil, historique)
@@ -280,8 +300,9 @@ fun EcranAccueil(
                             Text("Séance en cours", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = TextePrincipal)
                             Spacer(Modifier.height(2.dp))
                             val exoNum = minOf(enCours.indexExo + 1, jourEnCours.exercices.size)
+                            val nSeries = enCours.logs.size
                             Text(
-                                "${enCours.nomJour} · exercice $exoNum sur ${jourEnCours.exercices.size} · ${enCours.logs.size} série(s) faite(s)",
+                                "${enCours.nomJour} · exercice $exoNum sur ${jourEnCours.exercices.size} · $nSeries série${if (nSeries > 1) "s" else ""} faite${if (nSeries > 1) "s" else ""}",
                                 color = TexteDoux, fontSize = 13.sp
                             )
                             Spacer(Modifier.height(12.dp))
@@ -346,11 +367,28 @@ fun EcranAccueil(
                                     color = TexteSurAccent, fontWeight = FontWeight.Medium, fontSize = 15.5.sp
                                 )
                                 Spacer(Modifier.height(10.dp))
-                                // « 52 min   5 exercices   16 séries » : semi-gras, espacés.
-                                Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                                    Text("$dureeEstimeeMin min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, style = StyleTabulaire)
-                                    Text("${jour.exercices.size} exercices", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, style = StyleTabulaire)
-                                    Text("$totalSeries séries", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, style = StyleTabulaire)
+                                // « 52 min · 5 exos · 16 séries » + pilule « Forme ⇄ » (0 dp de hauteur en plus)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                                        Text("$dureeEstimeeMin min", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
+                                        Text("${jour.exercices.size} exos", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
+                                        Text("$totalSeries séries", color = TexteSurAccent, fontWeight = FontWeight.SemiBold, fontSize = 14.5.sp, style = StyleTabulaire)
+                                    }
+                                    Box(
+                                        Modifier.clip(CircleShape)
+                                            .background(TexteSurAccent.copy(alpha = 0.14f))
+                                            .clickable { montreSheetBio = true }
+                                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            if (checkIn.isNeutre()) "Forme ⇄" else "Adapté ⇄",
+                                            color = TexteSurAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp
+                                        )
+                                    }
                                 }
                                 Spacer(Modifier.height(14.dp))
                                 // Bouton SOMBRE sur l'aplat accent
@@ -425,7 +463,7 @@ fun EcranAccueil(
                                             )
                                         }
                                         Text(
-                                            "${exoA.nom} : ${planA.explication.replaceFirstChar { it.lowercase() }}",
+                                            "${exoA.nom} : ${nettoyerExplicationPastille(planA.explication)}",
                                             color = TextePrincipal, fontSize = 14.sp,
                                             modifier = Modifier.weight(1f)
                                         )
@@ -450,13 +488,51 @@ fun EcranAccueil(
             item {
                 EntreeCascade(4) {
                     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(16.dp)) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Text("Aujourd'hui, c'est repos", style = MaterialTheme.typography.titleMedium)
                             Text(
-                                "Selon ton programme, pas de séance aujourd'hui. Tu peux quand même en lancer une ci-dessous.",
+                                "Récupération active conseillée : 5 min de mobilité douce pour entretenir tes articulations et ton streak.",
                                 color = TexteDoux, fontSize = 13.sp
                             )
+                            BoutonPrincipal(
+                                texte = "Routine Mobilité 5 min",
+                                onClick = { onDemarrer(Programme.routineMobilite(profil)) },
+                                hauteur = 50.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
+                    }
+                }
+            }
+        }
+
+        // ---------- v6.0 : Actions rapides (Séance libre · Mobilité · Séance Duo) ----------
+        item {
+            EntreeCascade(7) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        BoutonSecondaire(
+                            texte = "Séance libre",
+                            onClick = onOuvrirSeanceLibre,
+                            modifier = Modifier.weight(1f),
+                            hauteur = 48.dp
+                        )
+                        if (indexAujourdhui != null) {
+                            BoutonSecondaire(
+                                texte = "Mobilité 5 min",
+                                onClick = { onDemarrer(Programme.routineMobilite(profil)) },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 48.dp
+                            )
+                        }
+                    }
+                    if (profils.size >= 2) {
+                        BoutonSecondaire(
+                            texte = "Séance Duo à 2 (1 téléphone)",
+                            onClick = { montreChoixDuo = true },
+                            modifier = Modifier.fillMaxWidth(),
+                            hauteur = 48.dp
+                        )
                     }
                 }
             }
@@ -552,6 +628,56 @@ fun EcranAccueil(
             CarteJour(jour, profil, onDemarrer = { onDemarrer(jour) })
         }
         item { Spacer(Modifier.height(8.dp)) }
+    }
+
+    if (montreSheetBio) {
+        val noteSheet = if (indexAujourdhui != null && indexAujourdhui < programme.size) {
+            Mentor.adapterSeance(programme[indexAujourdhui], checkIn, profil, equipementJour).second
+        } else ""
+        ModalBottomSheet(
+            onDismissRequest = { montreSheetBio = false },
+            containerColor = Surface
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp)) {
+                CarteCheckInBioMentor(
+                    checkIn = checkIn,
+                    onChange = onCheckInChange,
+                    noteAdaptation = noteSheet
+                )
+            }
+        }
+    }
+
+    if (montreChoixDuo) {
+        val autres = profils.filter { it.id != profil.id }
+        AlertDialog(
+            onDismissRequest = { montreChoixDuo = false },
+            title = { Text("Séance Duo à 2") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Avec qui t'entraînes-tu aujourd'hui ? Chacun garde ses charges, son chrono et ses récompenses.", fontSize = 13.sp, color = TexteDoux)
+                    autres.forEach { autre ->
+                        CarteMonCoach(
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                montreChoixDuo = false
+                                onDemarrerDuo(autre)
+                            },
+                            couleur = Surface2
+                        ) {
+                            Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                AvatarProfil(autre, taille = 40.dp)
+                                Column {
+                                    Text(autre.nomAffiche(), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = TextePrincipal)
+                                    Text("${autre.trancheAge().label} · ${autre.objectif.label}", fontSize = 12.sp, color = TexteDoux)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { montreChoixDuo = false }) { Text("Annuler") } }
+        )
     }
 }
 

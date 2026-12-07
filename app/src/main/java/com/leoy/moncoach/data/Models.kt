@@ -245,3 +245,14 @@ data class SeanceFaite(
 ) {
     val volumeKg: Double get() = series.sumOf { it.reps * it.poidsKg }
 }
+
+/** v6.0 : pesée corporelle horodatée pour le suivi de poids et la force relative. */
+data class Pesee(val dateMillis: Long, val poidsKg: Double)
+
+/** v6.0 : palier de force relatif au poids corporel (1RM / poids corporel). */
+data class PalierForceRelatif(
+    val exerciceId: String,
+    val ratioPC: Double,
+    val niveauLabel: String,
+    val unRmKg: Double
+)

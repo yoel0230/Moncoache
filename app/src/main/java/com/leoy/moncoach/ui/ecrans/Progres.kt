@@ -48,6 +48,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.input.KeyboardType
 import com.leoy.moncoach.data.Anatomie
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
@@ -57,10 +66,12 @@ import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Dates
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.NiveauAutocollant
+import com.leoy.moncoach.data.Pesee
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.Exercice
 import com.leoy.moncoach.data.Groupe
+import com.leoy.moncoach.data.Moteur
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
 import com.leoy.moncoach.data.Tribu
@@ -68,12 +79,21 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private data class Point1RM(
+    val dateMillis: Long,
+    val unRmKg: Double,
+    val meilleurPoidsKg: Double,
+    val meilleurReps: Int
+)
+
 @Composable
 fun EcranProgres(
     historique: List<SeanceFaite>,
     profilActif: Profil,
     famille: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
-    autocollants: Map<String, Autocollant> = emptyMap()
+    autocollants: Map<String, Autocollant> = emptyMap(),
+    pesees: List<Pesee> = emptyList(),
+    onAjouterPesee: (Double) -> Unit = {}
 ) {
     val fmt = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.CANADA_FRENCH) }
     val volumeTotal = historique.sumOf { it.volumeKg }
@@ -81,6 +101,44 @@ fun EcranProgres(
     val scores = Stats.scoresParGroupe(historique)
     val maxScore = (scores.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val junior = profilActif.estJunior()
+    var sousOnglet by remember(junior) { mutableStateOf(0) }
+    var montreAjoutPesee by remember { mutableStateOf(false) }
+
+    if (montreAjoutPesee) {
+        var txt by remember { mutableStateOf(profilActif.poidsKg?.let { fmtKg(it) } ?: "") }
+        var err by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { montreAjoutPesee = false },
+            title = { Text("Nouvelle pesée") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = txt,
+                        onValueChange = { txt = it.filter { c -> c.isDigit() || c == '.' || c == ',' }.take(6) },
+                        label = { Text("Poids actuel (kg)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    err?.let { Text(it, color = OrangeAccent, fontSize = 12.5.sp) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val v = txt.replace(',', '.').toDoubleOrNull()
+                    if (v == null || v !in 20.0..250.0) {
+                        err = "Entre un poids entre 20 et 250 kg."
+                    } else {
+                        onAjouterPesee(v)
+                        montreAjoutPesee = false
+                    }
+                }) { Text("Enregistrer") }
+            },
+            dismissButton = {
+                TextButton(onClick = { montreAjoutPesee = false }) { Text("Annuler") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(16.dp),
@@ -88,105 +146,33 @@ fun EcranProgres(
     ) {
         item {
             Text("Progrès", style = MaterialTheme.typography.headlineLarge)
+            Spacer(Modifier.height(10.dp))
+            BarreSegmentee(
+                options = if (junior) listOf("Album", "Tribu", "Historique")
+                else listOf("Force", "Corps", "Historique"),
+                selection = sousOnglet,
+                onChoisir = { sousOnglet = it },
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
-        // ---- v4.2 (maquette Progrès) : les graphiques (barre segmentée,
-        // force, volume, régularité) viennent EN PREMIER, juste sous le
-        // titre — les cartes de stats passent après.
-        if (historique.isNotEmpty() && !junior) {
-            item { GraphiquesProgres(historique, profilActif) }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
-                if (junior) {
-                    StatCarteV2("Étoiles", "★ ${com.leoy.moncoach.data.Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
-                } else {
+        if (!junior && sousOnglet == 0) {
+            if (historique.isNotEmpty()) {
+                item { GraphiquesForceEtVolume(historique, profilActif) }
+            }
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
                     StatCarteV2("Volume total", "${"%.0f".format(volumeTotal)} kg", OrangeAccent, Modifier.weight(1f))
+                    StatCarteV2("Streak", "${Stats.streakJours(historique)} j", RoseAccent, Modifier.weight(1f))
                 }
-                StatCarteV2("Streak", "${Stats.streakJours(historique)} j", RoseAccent, Modifier.weight(1f))
+                Spacer(Modifier.height(6.dp))
+                val nSem = Stats.seancesCetteSemaine(historique)
+                Text("Cette semaine : $nSem séance${if (nSem > 1) "s" else ""}", color = TexteDoux, fontSize = 13.sp)
             }
-            Spacer(Modifier.height(6.dp))
-            Text("Cette semaine : ${Stats.seancesCetteSemaine(historique)} séance(s)", color = TexteDoux, fontSize = 13.sp)
-        }
-
-        // ---- Gamification junior : étoiles, niveau, badges (jamais de charges) ----
-        if (junior) {
-            val etoiles = com.leoy.moncoach.data.Gamification.etoiles(historique)
-            val niveau = com.leoy.moncoach.data.Gamification.niveauJunior(etoiles)
-            val prochain = com.leoy.moncoach.data.Gamification.prochainNiveau(etoiles)
-            item {
-                CarteModerne(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Tes étoiles : ★ $etoiles", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = OrangeAccent)
-                        Text("Niveau : $niveau", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                        Text(
-                            if (prochain != null) "Plus que ${prochain.second} étoile(s) pour devenir ${prochain.first} !"
-                            else "Niveau maximum atteint, champion !",
-                            color = TexteDoux, fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-            item { Text("Tes badges", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
-            items(com.leoy.moncoach.data.Gamification.badges(historique, profilActif.joursParSemaine)) { b ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        Text(b.nom, fontWeight = FontWeight.SemiBold, color = if (b.obtenu) VertEnergie else TexteDoux)
-                        Text(b.description, color = TexteDoux, fontSize = 12.sp)
-                    }
-                    Text(if (b.obtenu) "★" else "☆", fontSize = 20.sp, color = if (b.obtenu) OrangeAccent else TexteDoux)
-                }
-            }
-        }
-
-        // ---- v3.1 : album d'autocollants virtualisé (Junior et Ado) ----
-        if (Autocollants.concerne(profilActif)) {
-            sectionAlbum(profilActif, autocollants)
-        }
-
-        // ---- Tableau de famille : Quête coopérative + régularité seulement ----
-        if (famille.size >= 2) {
-            item {
-                Text("Tribu & Famille", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
-                Text("On additionne nos séances pour la quête commune — jamais les charges des enfants.", color = TexteDoux, fontSize = 12.sp)
-            }
-            item {
-                CarteQueteTribu(Tribu.queteSemaine(famille))
-            }
-            items(famille, key = { it.first.id }) { (membre, histMembre) ->
-                CarteModerne(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.padding(14.dp),
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        AvatarProfil(membre, taille = 46.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                membre.nomAffiche() + if (membre.id == profilActif.id) " (toi)" else "",
-                                fontWeight = FontWeight.Bold, fontSize = 15.sp
-                            )
-                            Text(
-                                "${Stats.seancesCetteSemaine(histMembre)} séance(s) cette semaine — streak ${Stats.streakJours(histMembre)} j — ${histMembre.size} au total",
-                                color = TexteDoux, fontSize = 12.sp
-                            )
-                        }
-                        if ((membre.age ?: 18) < 18) {
-                            Text("★ ${com.leoy.moncoach.data.Gamification.etoiles(histMembre)}", fontWeight = FontWeight.ExtraBold, color = OrangeAccent, fontSize = 16.sp)
-                        } else {
-                            Text("${"%.0f".format(histMembre.sumOf { it.volumeKg })} kg", fontWeight = FontWeight.ExtraBold, color = VertEnergie, fontSize = 14.sp)
-                        }
-                    }
-                }
-            }
-        }
-
-        if (!junior) {
             item {
                 Text("Score de force par groupe musculaire", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-                Text("Somme de tes poids max par exercice (kg). Il apparaît dès tes premières séances.", color = TexteDoux, fontSize = 12.sp)
+                Text("Somme de tes poids max par exercice (kg).", color = TexteDoux, fontSize = 12.sp)
             }
             if (scores.isEmpty()) {
                 item { Text("Aucune donnée pour le moment. Termine une séance pour voir tes scores.", color = TexteDoux) }
@@ -218,30 +204,167 @@ fun EcranProgres(
                     }
                 }
             }
-        }
-        item { Text("Historique des séances", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
-        if (historique.isEmpty()) {
-            item { EtatVide(titre = "Aucune séance pour le moment", phrase = "Termine ta première séance et reviens voir tes progrès ici.", icone = IconeGraphique) }
-        } else {
-            items(historique) { s ->
-                CarteModerne(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(14.dp)) {
-                        Text(s.nomJour, fontWeight = FontWeight.Bold)
-                        Text(
-                            "${fmt.format(Date(s.dateMillis))} — ${s.dureeSec / 60} min — ${"%.0f".format(s.volumeKg)} kg — ${s.series.size} séries",
-                            color = TexteDoux, fontSize = 12.sp
-                        )
-                        // v3.1 : temps passé par exercice (chrono), si la séance en contient
-                        if (s.dureesParExercice.isNotEmpty()) {
+        } else if (!junior && sousOnglet == 1) {
+            item {
+                val maintenant = System.currentTimeMillis()
+                CarteJumeauAnatomique(
+                    fraicheur = Anatomie.fraicheurParGroupe(historique, maintenant),
+                    volumeEffectif = Anatomie.volumeEffectifSemaine(historique, maintenant),
+                    equilibre = Anatomie.equilibrePostural(historique, maintenant),
+                    historique = historique
+                )
+            }
+            item {
+                val poidsActuel = pesees.firstOrNull()?.poidsKg ?: profilActif.poidsKg
+                val paliers = Stats.scoreForceRelatif(historique, poidsActuel)
+                CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Column {
+                                Text("Suivi poids corporel", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    poidsActuel?.let { "${fmtKg(it)} kg actuel" } ?: "Non renseigné",
+                                    color = VertEnergie, fontWeight = FontWeight.Bold, fontSize = 16.sp, style = StyleTabulaire
+                                )
+                            }
+                            BoutonSecondaire(texte = "+ Pesée", onClick = { montreAjoutPesee = true }, hauteur = 42.dp)
+                        }
+                        if (pesees.size >= 2) {
+                            val diff = pesees.first().poidsKg - pesees.last().poidsKg
                             Text(
-                                s.dureesParExercice.entries.joinToString(" · ") { (id, sec) ->
-                                    "${Bibliotheque.nomOuInconnu(id)} : ${Durees.format(sec)}"
-                                },
-                                color = TexteDoux, fontSize = 11.sp
+                                "Évolution sur ${pesees.size} pesées : ${if (diff >= 0) "+" else "−"}${fmtKg(kotlin.math.abs(diff))} kg",
+                                color = TexteDoux, fontSize = 12.5.sp
                             )
+                        }
+                        if (paliers.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text("FORCE RELATIVE (× POIDS DU CORPS)", color = TexteTertiaire, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                            paliers.forEach { pal ->
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text(Bibliotheque.nomOuInconnu(pal.exerciceId), fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                    Text(
+                                        "${"%.2f".format(Locale.FRENCH, pal.ratioPC)}× PC · ${pal.niveauLabel}",
+                                        color = VertEnergie, fontWeight = FontWeight.Bold, fontSize = 12.5.sp, style = StyleTabulaire
+                                    )
+                                }
+                            }
                         }
                     }
                 }
+            }
+            if (historique.isNotEmpty()) {
+                item { CarteRegulariteEtComparaison(historique) }
+            }
+            if (Autocollants.concerne(profilActif)) {
+                sectionAlbum(profilActif, autocollants)
+            }
+        } else if (junior && sousOnglet == 0) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
+                    StatCarteV2("Étoiles", "★ ${com.leoy.moncoach.data.Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
+                    StatCarteV2("Streak", "${Stats.streakJours(historique)} j", RoseAccent, Modifier.weight(1f))
+                }
+            }
+            val etoiles = com.leoy.moncoach.data.Gamification.etoiles(historique)
+            val niveau = com.leoy.moncoach.data.Gamification.niveauJunior(etoiles)
+            val prochain = com.leoy.moncoach.data.Gamification.prochainNiveau(etoiles)
+            item {
+                CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("Tes étoiles : ★ $etoiles", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = OrangeAccent)
+                        Text("Niveau : $niveau", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text(
+                            if (prochain != null) "Plus que ${prochain.second} étoile(s) pour devenir ${prochain.first} !"
+                            else "Niveau maximum atteint, champion !",
+                            color = TexteDoux, fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+            item { Text("Tes badges", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            items(com.leoy.moncoach.data.Gamification.badges(historique, profilActif.joursParSemaine)) { b ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Column {
+                        Text(b.nom, fontWeight = FontWeight.SemiBold, color = if (b.obtenu) VertEnergie else TexteDoux)
+                        Text(b.description, color = TexteDoux, fontSize = 12.sp)
+                    }
+                    Text(if (b.obtenu) "★" else "☆", fontSize = 20.sp, color = if (b.obtenu) OrangeAccent else TexteDoux)
+                }
+            }
+            sectionAlbum(profilActif, autocollants)
+        } else if (junior && sousOnglet == 1) {
+            if (famille.size >= 2) {
+                item { CarteQueteTribu(Tribu.queteSemaine(famille)) }
+                items(famille, key = { it.first.id }) { (membre, histMembre) ->
+                    CarteMembreTribu(membre, histMembre, membre.id == profilActif.id)
+                }
+            } else {
+                item { EtatVide(titre = "Profil individuel", phrase = "Ajoute un autre membre dans Profil pour activer la Quête de la Tribu.", icone = IconeTrophee) }
+            }
+        } else {
+            // Onglet 2 : Tribu & Historique complet
+            if (famille.size >= 2 && !junior) {
+                item {
+                    Text("Tribu & Famille", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+                    Text("On additionne nos séances pour la quête commune — jamais les charges des enfants.", color = TexteDoux, fontSize = 12.sp)
+                }
+                item { CarteQueteTribu(Tribu.queteSemaine(famille)) }
+                items(famille, key = { it.first.id }) { (membre, histMembre) ->
+                    CarteMembreTribu(membre, histMembre, membre.id == profilActif.id)
+                }
+            }
+            item { Text("Historique des séances", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp) }
+            if (historique.isEmpty()) {
+                item { EtatVide(titre = "Aucune séance pour le moment", phrase = "Termine ta première séance et reviens voir tes progrès ici.", icone = IconeGraphique) }
+            } else {
+                items(historique) { s ->
+                    CarteModerne(modifier = Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(14.dp)) {
+                            Text(s.nomJour, fontWeight = FontWeight.Bold)
+                            Text(
+                                "${fmt.format(Date(s.dateMillis))} — ${s.dureeSec / 60} min — ${"%.0f".format(s.volumeKg)} kg — ${s.series.size} séries",
+                                color = TexteDoux, fontSize = 12.sp
+                            )
+                            if (s.dureesParExercice.isNotEmpty()) {
+                                Text(
+                                    s.dureesParExercice.entries.joinToString(" · ") { (id, sec) ->
+                                        "${Bibliotheque.nomOuInconnu(id)} : ${Durees.format(sec)}"
+                                    },
+                                    color = TexteDoux, fontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarteMembreTribu(membre: Profil, histMembre: List<SeanceFaite>, estActif: Boolean) {
+    CarteModerne(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            AvatarProfil(membre, taille = 46.dp)
+            Column(Modifier.weight(1f)) {
+                Text(
+                    membre.nomAffiche() + if (estActif) " (toi)" else "",
+                    fontWeight = FontWeight.Bold, fontSize = 15.sp
+                )
+                Text(
+                    "${Stats.seancesCetteSemaine(histMembre)} séance(s) cette semaine — streak ${Stats.streakJours(histMembre)} j — ${histMembre.size} au total",
+                    color = TexteDoux, fontSize = 12.sp
+                )
+            }
+            if ((membre.age ?: 18) < 18) {
+                Text("★ ${com.leoy.moncoach.data.Gamification.etoiles(histMembre)}", fontWeight = FontWeight.ExtraBold, color = OrangeAccent, fontSize = 16.sp)
+            } else {
+                Text("${"%.0f".format(histMembre.sumOf { it.volumeKg })} kg", fontWeight = FontWeight.ExtraBold, color = VertEnergie, fontSize = 14.sp)
             }
         }
     }
@@ -418,12 +541,13 @@ fun GrilleAlbum(profil: Profil, collection: Map<String, Autocollant>) {
  * conservées de la v4.0.
  */
 @Composable
-fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
+fun GraphiquesForceEtVolume(historique: List<SeanceFaite>, profilActif: Profil) {
     val jourMs = 86_400_000L
     val maintenant = System.currentTimeMillis()
     var periodeIndex by remember { mutableStateOf(0) }
     val semainesPeriode = listOf(8, 26, 52)[periodeIndex]
     val histPeriode = historique.filter { it.dateMillis >= maintenant - semainesPeriode * 7 * jourMs }
+    val fmtCourt = remember { SimpleDateFormat("d MMM", Locale.CANADA_FRENCH) }
 
     BarreSegmentee(
         options = listOf("8 semaines", "6 mois", "1 an"),
@@ -433,20 +557,24 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
     )
     Spacer(Modifier.height(12.dp))
 
-    // ---------- Carte « Force estimée » (1RM Epley) ----------
+    // ---------- Carte « Force estimée » (1RM Epley) avec aire dégradée + scrubbing tactile ----------
     val exosAvecCharge = histPeriode.flatMap { it.series }.filter { it.poidsKg > 0 }
         .map { it.exerciceId }.distinct()
     if (exosAvecCharge.isNotEmpty()) {
         var choix by remember { mutableStateOf(exosAvecCharge.first()) }
         if (choix !in exosAvecCharge) choix = exosAvecCharge.first()
         val points = histPeriode.sortedBy { it.dateMillis }.mapNotNull { seance ->
-            val dedans = seance.series.filter { it.exerciceId == choix }
+            val dedans = seance.series.filter { it.exerciceId == choix && it.poidsKg > 0 }
             if (dedans.isEmpty()) null
-            else dedans.maxOf { com.leoy.moncoach.data.Moteur.unRM(it.poidsKg, it.reps) }
+            else {
+                val meilleur = dedans.maxBy { Moteur.unRM(it.poidsKg, it.reps) }
+                Point1RM(seance.dateMillis, Moteur.unRM(meilleur.poidsKg, meilleur.reps), meilleur.poidsKg, meilleur.reps)
+            }
         }
+        var indexInspecte by remember(choix, periodeIndex) { mutableStateOf<Int?>(null) }
+
         CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                // v5.0 : sélecteur compact d'exercice (« Changer ⇄ ») sans déborder sur la largeur
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         "${Bibliotheque.nomOuInconnu(choix)} · force estimée",
@@ -468,59 +596,92 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
                         Text("1RM estimé", color = TexteTertiaire, fontSize = 12.5.sp)
                     }
                 }
-                // v4.2.1 (captures vs prototype) : la rangée de puces de
-                // choix d'exercice n'existe pas dans le prototype — elle
-                // débordait de la carte (puce coupée au bord droit) et
-                // repoussait la carte régularité hors du premier écran.
-                // Retirée : la courbe montre le premier exercice chargé
-                // de la période (le plus ancien travaillé).
                 if (points.isNotEmpty()) {
-                    val dernier = points.last()
-                    val premier = points.first()
-                    // v4.2 (maquette) : variation en KG (« +6 kg »), plus en %.
-                    val variationKg = dernier - premier
+                    val actifIdx = indexInspecte?.takeIf { it in points.indices }
+                    val pointAffiche = actifIdx?.let { points[it] } ?: points.last()
+                    val premier = points.first().unRmKg
+                    val variationKg = pointAffiche.unRmKg - premier
                     val chiffreAnime by androidx.compose.animation.core.animateIntAsState(
-                        targetValue = dernier.toInt(),
-                        animationSpec = androidx.compose.animation.core.tween(600),
+                        targetValue = pointAffiche.unRmKg.toInt(),
+                        animationSpec = androidx.compose.animation.core.tween(450),
                         label = "compteur1RM"
                     )
-                    Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("$chiffreAnime kg", style = styleGrosChiffre(44), color = TextePrincipal)
-                        if (points.size >= 2) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.Bottom) {
+                        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text("$chiffreAnime kg", style = styleGrosChiffre(44), color = TextePrincipal)
+                            if (points.size >= 2) {
+                                Text(
+                                    "${if (variationKg >= 0) "+" else "−"}${fmtKg(kotlin.math.abs(variationKg))} kg",
+                                    color = if (variationKg >= 0) VertEnergie else OrangeAccent,
+                                    fontWeight = FontWeight.Bold, fontSize = 15.sp, style = StyleTabulaire
+                                )
+                            }
+                        }
+                        if (actifIdx != null) {
                             Text(
-                                "${if (variationKg >= 0) "+" else "−"}${fmtKg(kotlin.math.abs(variationKg))} kg",
-                                color = if (variationKg >= 0) VertEnergie else OrangeAccent,
-                                fontWeight = FontWeight.Bold, fontSize = 15.sp, style = StyleTabulaire
+                                "${fmtCourt.format(Date(pointAffiche.dateMillis))} · ${fmtKg(pointAffiche.meilleurPoidsKg)}×${pointAffiche.meilleurReps}",
+                                color = VertEnergie, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, style = StyleTabulaire
                             )
                         }
                     }
                 }
                 if (points.size >= 2) {
-                    val maxY = (points.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
-                    val minY = (points.minOrNull() ?: 0.0)
-                    Canvas(Modifier.fillMaxWidth().height(130.dp)) {
-                        // v4.2 : 3 lignes horizontales discrètes (bas / milieu / haut).
+                    val vals = points.map { it.unRmKg }
+                    val maxY = (vals.maxOrNull() ?: 1.0).coerceAtLeast(1.0)
+                    val minY = (vals.minOrNull() ?: 0.0)
+                    val plage = (maxY - minY * 0.9).coerceAtLeast(1.0)
+                    val palette = MonCoachPalette
+                    Canvas(
+                        Modifier.fillMaxWidth().height(130.dp)
+                            .pointerInput(points.size) {
+                                detectTapGestures { offset ->
+                                    val idx = ((offset.x / size.width.coerceAtLeast(1)) * (points.size - 1))
+                                        .toInt().coerceIn(0, points.lastIndex)
+                                    indexInspecte = if (indexInspecte == idx) null else idx
+                                }
+                            }
+                    ) {
                         val couleurLigne = TexteTertiaire.copy(alpha = 0.25f)
                         listOf(0.08f, 0.5f, 0.92f).forEach { f ->
                             drawLine(couleurLigne, Offset(0f, size.height * f), Offset(size.width, size.height * f), strokeWidth = 1f)
                         }
                         val pasX = size.width / (points.size - 1).coerceAtLeast(1)
-                        var precedent: Offset? = null
-                        points.forEachIndexed { i, v ->
-                            val pt = Offset(
+                        val coords = points.mapIndexed { i, pt ->
+                            Offset(
                                 x = i * pasX,
-                                y = size.height - ((v - minY * 0.9) / (maxY - minY * 0.9)).toFloat() * (size.height - 20f) - 8f
+                                y = size.height - ((pt.unRmKg - minY * 0.9) / plage).toFloat() * (size.height - 20f) - 8f
                             )
-                            if (precedent != null) drawLine(VertEnergie, precedent!!, pt, strokeWidth = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
-                            drawCircle(VertEnergie, radius = 4.5.dp.toPx() / 1.6f, center = pt)
-                            precedent = pt
+                        }
+                        val aire = Path().apply {
+                            moveTo(coords.first().x, size.height)
+                            coords.forEach { lineTo(it.x, it.y) }
+                            lineTo(coords.last().x, size.height)
+                            close()
+                        }
+                        drawPath(
+                            path = aire,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(palette.vertEnergie.copy(alpha = 0.28f), Color.Transparent),
+                                startY = 0f,
+                                endY = size.height
+                            )
+                        )
+                        for (i in 1 until coords.size) {
+                            drawLine(palette.vertEnergie, coords[i - 1], coords[i], strokeWidth = 3.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                        }
+                        coords.forEachIndexed { idx, pt ->
+                            val sel = indexInspecte == idx
+                            drawCircle(
+                                if (sel) AccentAplat else palette.vertEnergie,
+                                radius = if (sel) 6.dp.toPx() else 3.2.dp.toPx(),
+                                center = pt
+                            )
                         }
                     }
-                    // v4.2 (maquette) : étiquettes de séances espacées S1/S3/S5/S8.
-                    val idxLabels = listOf(0, points.size / 3, 2 * points.size / 3, points.size - 1).distinct()
+                    val idxLabels = listOf(0, points.size / 2, points.size - 1).distinct()
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         idxLabels.forEach { idx ->
-                            Text("S${idx + 1}", color = TexteTertiaire, fontSize = 11.sp, style = StyleTabulaire)
+                            Text(fmtCourt.format(Date(points[idx].dateMillis)), color = TexteTertiaire, fontSize = 11.sp, style = StyleTabulaire)
                         }
                     }
                 } else {
@@ -610,19 +771,13 @@ fun GraphiquesProgres(historique: List<SeanceFaite>, profilActif: Profil) {
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
     }
+}
 
-    // ---------- Jumeau Anatomique & Équilibre Postural (v5.0) ----------
-    CarteJumeauAnatomique(
-        fraicheur = Anatomie.fraicheurParGroupe(historique, maintenant),
-        volumeEffectif = Anatomie.volumeEffectifSemaine(historique, maintenant),
-        equilibre = Anatomie.equilibrePostural(historique, maintenant),
-        historique = historique
-    )
-    Spacer(Modifier.height(12.dp))
-
-    // ---------- Carte régularité unifiée (4 sem. / 12 sem.) ----------
+@Composable
+fun CarteRegulariteEtComparaison(historique: List<SeanceFaite>) {
+    val jourMs = 86_400_000L
+    val maintenant = System.currentTimeMillis()
     val joursEpoch = historique.map { Dates.jourEpochLocal(it.dateMillis) }.groupingBy { it }.eachCount()
     val aujourdhuiEpoch = Dates.jourEpochLocal(maintenant)
     val seances4Semaines = historique.count { it.dateMillis >= maintenant - 28 * jourMs }

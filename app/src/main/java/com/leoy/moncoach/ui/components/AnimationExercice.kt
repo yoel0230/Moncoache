@@ -315,10 +315,13 @@ fun AnimationExercice(
                 .background(Surface2, RoundedCornerShape(14.dp))
         ) {
             Canvas(Modifier.fillMaxSize().padding(6.dp)) { dessinerScene(pattern, phase) }
-            Text(
-                pattern.label, fontSize = 10.sp, color = TexteDoux,
-                modifier = Modifier.align(Alignment.BottomStart).padding(8.dp)
-            )
+            Box(
+                Modifier.align(Alignment.TopStart).padding(6.dp)
+                    .background(Surface.copy(alpha = 0.78f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 7.dp, vertical = 2.dp)
+            ) {
+                Text(pattern.label, fontSize = 10.sp, color = TexteDoux)
+            }
         }
         if (!compact) {
             TextButton(onClick = { enLecture = !enLecture }) {
