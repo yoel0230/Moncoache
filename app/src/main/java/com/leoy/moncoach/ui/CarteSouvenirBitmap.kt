@@ -11,11 +11,12 @@ import android.graphics.Typeface
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.BilanSeanceMentor
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
-import com.leoy.moncoach.data.Bibliotheque
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -31,12 +32,15 @@ object CarteSouvenirBitmap {
         seance: SeanceFaite,
         profil: Profil,
         bilan: BilanSeanceMentor,
-        historiqueComplet: List<SeanceFaite>
+        historiqueComplet: List<SeanceFaite>,
+        context: Context? = null,
+        couronneTribu: Boolean = false
     ): Bitmap {
         val w = 900
         val h = 1120
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
+        val etatComp = Compagnons.calculer(profil, listOf(seance) + historiqueComplet, couronneTribu, seance.dateMillis)
 
         val pFond = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A0E12.toInt() }
         val pCarte = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF121920.toInt() }
@@ -80,8 +84,45 @@ object CarteSouvenirBitmap {
             textSize = 62f
             typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
         }
-        val nomCourt = if (seance.nomJour.length > 22) seance.nomJour.take(21) + "…" else seance.nomJour
+        val nomCourt = if (seance.nomJour.length > 16) seance.nomJour.take(15) + "…" else seance.nomJour
         canvas.drawText(nomCourt, 88f, 294f, tTitre)
+
+        // Médaillon Gardien Évolutif v8.0 en haut à droite
+        val medX0 = w - 272f
+        val medY0 = 92f
+        val medTaille = 156f
+        val medRect = RectF(medX0, medY0, medX0 + medTaille, medY0 + medTaille)
+        val pMedFond = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0A0E12.toInt() }
+        val pMedBord = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = etatComp.espece.couleurHex.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+        canvas.drawRoundRect(medRect, 28f, 28f, pMedFond)
+        val bmpComp = context?.let { CompagnonAssets.chargerBitmap(it, etatComp.stade.assetNom) }
+        if (bmpComp != null) {
+            canvas.save()
+            val clipPath = android.graphics.Path().apply {
+                addRoundRect(RectF(medX0 + 4f, medY0 + 4f, medX0 + medTaille - 4f, medY0 + medTaille - 4f), 24f, 24f, android.graphics.Path.Direction.CW)
+            }
+            canvas.clipPath(clipPath)
+            canvas.drawBitmap(bmpComp, null, RectF(medX0 + 4f, medY0 + 4f, medX0 + medTaille - 4f, medY0 + medTaille - 4f), Paint(Paint.FILTER_BITMAP_FLAG))
+            canvas.restore()
+        } else {
+            canvas.drawCircle(medX0 + medTaille / 2f, medY0 + medTaille / 2f, 44f, pMedBord)
+        }
+        canvas.drawRoundRect(medRect, 28f, 28f, pMedBord)
+        val tGardien = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = etatComp.espece.couleurHex.toInt()
+            textSize = 18f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+        val tagExtra = buildString {
+            if (etatComp.chromatique) append(" ✨")
+            if (couronneTribu) append(" ♛")
+        }
+        canvas.drawText("${etatComp.stade.nom} · St.${etatComp.stade.niveau}$tagExtra", medX0 + medTaille / 2f, medY0 + medTaille + 28f, tGardien)
 
         // 3 tuiles KPI
         val junior = profil.estJunior()

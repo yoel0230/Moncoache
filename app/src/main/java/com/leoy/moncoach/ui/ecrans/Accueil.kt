@@ -47,6 +47,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.CheckInJour
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Dates
 import com.leoy.moncoach.data.DefiFinisherGroupe
@@ -62,6 +63,7 @@ import com.leoy.moncoach.data.RoutineFavorite
 import com.leoy.moncoach.data.SeanceEnCours
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.Stats
+import com.leoy.moncoach.data.Tribu
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -175,7 +177,11 @@ fun EcranAccueil(
     intentionPreventionId: String? = null,
     groupeFinisher: DefiFinisherGroupe? = null,
     onValiderFinisherGroupe: () -> Unit = {},
-    onFermerFinisherGroupe: () -> Unit = {}
+    onFermerFinisherGroupe: () -> Unit = {},
+    // v8.0 : Gardien Évolutif & Couronne Tribu
+    familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
+    bonusCoopSemaine: Int = 0,
+    onOuvrirSanctuaire: () -> Unit = {}
 ) {
     var montreSheetBio by remember { mutableStateOf(false) }
     var montreChoixDuo by remember { mutableStateOf(false) }
@@ -193,6 +199,12 @@ fun EcranAccueil(
         .format(Calendar.getInstance().time).replaceFirstChar { it.uppercase() }
     val etatCycle = remember(profil, historique.size) { Mentor.etatCycle(profil, historique) }
     val echauffementVelo = Programme.echauffementVelo(profil, equipementJour)
+    val couronneTribu = remember(familleHistoriques, bonusCoopSemaine) {
+        familleHistoriques.size >= 2 && (bonusCoopSemaine > 0 || Tribu.queteSemaine(familleHistoriques, bonusCoopSemaine = bonusCoopSemaine).fraction >= 1f)
+    }
+    val etatCompagnon = remember(profil, historique.size, couronneTribu) {
+        Compagnons.calculer(profil, historique, couronneTribu)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().padding(horizontal = Espacements.Moyen),
@@ -244,6 +256,62 @@ fun EcranAccueil(
                                         color = if (estActif) VertEnergie else TexteDoux
                                     )
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- Carte Compagnon Évolutif v8.0 ----------
+        item {
+            EntreeCascade(1) {
+                val colEspece = Color(etatCompagnon.espece.couleurHex)
+                CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { onOuvrirSanctuaire() }) {
+                    Row(
+                        Modifier.padding(12.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PortraitCompagnon(etat = etatCompagnon, taille = 74.dp)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    etatCompagnon.stade.nom,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 15.5.sp,
+                                    color = TextePrincipal,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Pastille(
+                                    texte = "Stade ${etatCompagnon.stade.niveau}/5",
+                                    couleur = colEspece
+                                )
+                            }
+                            Text(
+                                Compagnons.messageEncouragement(etatCompagnon, profil),
+                                color = TexteDoux,
+                                fontSize = 12.sp,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Box(
+                                Modifier.fillMaxWidth().height(6.dp)
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Surface2)
+                            ) {
+                                Box(
+                                    Modifier.fillMaxWidth(etatCompagnon.progressionVersSuivant.coerceAtLeast(0.06f))
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colEspece)
+                                )
                             }
                         }
                     }
@@ -802,7 +870,9 @@ fun EcranAccueil(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    AvatarProfil(part.profil, taille = 34.dp)
+                                    val histPart = familleHistoriques.firstOrNull { it.first.id == part.profil.id }?.second ?: emptyList()
+                                    val etatPart = Compagnons.calculer(part.profil, histPart, couronneTribu = true)
+                                    PortraitCompagnon(etat = etatPart, taille = 54.dp, animer = false)
                                     Text(
                                         part.profil.nomAffiche(),
                                         fontWeight = FontWeight.Bold,

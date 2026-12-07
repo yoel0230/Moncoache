@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -50,14 +52,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Anatomie
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Dates
 import com.leoy.moncoach.data.Durees
+import com.leoy.moncoach.data.EspeceCompagnon
+import com.leoy.moncoach.data.EtatCompagnon
 import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.Groupe
 import com.leoy.moncoach.data.JourProgramme
@@ -93,7 +99,9 @@ fun EcranProgres(
     intentionPreventionId: String? = null,
     onProgrammerPrevention: (String?) -> Unit = {},
     bonusCoopSemaine: Int = 0,
-    onRelancerSeance: ((JourProgramme) -> Unit)? = null
+    onRelancerSeance: ((JourProgramme) -> Unit)? = null,
+    ouvrirSanctuaireToken: Int = 0,
+    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)? = null
 ) {
     val fmt = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.CANADA_FRENCH) }
     val volumeTotal = historique.sumOf { it.volumeKg }
@@ -104,6 +112,15 @@ fun EcranProgres(
     var sousOnglet by remember(junior) { mutableStateOf(0) }
     var montreAjoutPesee by remember { mutableStateOf(false) }
     var seanceReplayDate by remember { mutableStateOf<Long?>(null) }
+    val couronneTribu = remember(famille, bonusCoopSemaine) {
+        famille.size >= 2 && (bonusCoopSemaine > 0 || Tribu.queteSemaine(famille, bonusCoopSemaine = bonusCoopSemaine).fraction >= 1f)
+    }
+
+    LaunchedEffect(ouvrirSanctuaireToken, junior) {
+        if (ouvrirSanctuaireToken > 0) {
+            sousOnglet = if (junior) 0 else 2
+        }
+    }
 
     if (montreAjoutPesee) {
         var txt by remember { mutableStateOf(profilActif.poidsKg?.let { fmtKg(it) } ?: "") }
@@ -149,8 +166,8 @@ fun EcranProgres(
             Text("Progrès", style = MaterialTheme.typography.headlineLarge)
             Spacer(Modifier.height(10.dp))
             BarreSegmentee(
-                options = if (junior) listOf("Album", "Tribu", "Historique")
-                else listOf("Force", "Corps", "Historique"),
+                options = if (junior) listOf("Gardiens", "Album", "Tribu", "Journal")
+                else listOf("Force", "Corps", "Gardiens", "Journal"),
                 selection = sousOnglet,
                 onChoisir = { sousOnglet = it },
                 modifier = Modifier.fillMaxWidth()
@@ -322,7 +339,15 @@ fun EcranProgres(
             if (Autocollants.concerne(profilActif)) {
                 sectionAlbum(profilActif, autocollants)
             }
-        } else if (junior && sousOnglet == 0) {
+        } else if ((!junior && sousOnglet == 2) || (junior && sousOnglet == 0)) {
+            sectionSanctuaireGardiens(
+                profilActif = profilActif,
+                historique = historique,
+                famille = famille,
+                couronneTribu = couronneTribu,
+                onChangerCompagnon = onChangerCompagnon
+            )
+        } else if (junior && sousOnglet == 1) {
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
@@ -365,7 +390,7 @@ fun EcranProgres(
                 }
             }
             sectionAlbum(profilActif, autocollants)
-        } else if (junior && sousOnglet == 1) {
+        } else if (junior && sousOnglet == 2) {
             if (famille.size >= 2) {
                 item { CarteQueteTribu(Tribu.queteSemaine(famille, bonusCoopSemaine = bonusCoopSemaine)) }
                 items(famille, key = { it.first.id }) { (membre, histMembre) ->
@@ -397,7 +422,7 @@ fun EcranProgres(
             if (historique.isEmpty()) {
                 item { EtatVide(titre = "Aucune séance pour le moment", phrase = "Termine ta première séance et reviens voir tes progrès ici.", icone = IconeGraphique) }
             } else {
-                items(historique, key = { "${it.dateMillis}_${it.nomJour}" }) { s ->
+                itemsIndexed(historique, key = { idx, s -> "${idx}_${s.dateMillis}_${s.nomJour}" }) { _, s ->
                     val ouvert = seanceReplayDate == s.dateMillis
                     CarteModerne(
                         modifier = Modifier.fillMaxWidth().clickable {
@@ -1041,6 +1066,149 @@ fun CarteRegulariteEtComparaison(historique: List<SeanceFaite>) {
                 fontSize = 13.5.sp,
                 style = StyleTabulaire
             )
+        }
+    }
+}
+
+private fun LazyListScope.sectionSanctuaireGardiens(
+    profilActif: Profil,
+    historique: List<SeanceFaite>,
+    famille: List<Pair<Profil, List<SeanceFaite>>>,
+    couronneTribu: Boolean,
+    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)?
+) {
+    val etatActif = Compagnons.calculer(profilActif, historique, couronneTribu)
+    val stades = Compagnons.tousLesStades(profilActif.especeCompagnon)
+    val couleurEspece = Color(profilActif.especeCompagnon.couleurHex)
+
+    item {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("Sanctuaire des Gardiens", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+            Text(
+                "Glisse sur la carte pour l'effet 3D. Aucun progrès n'est jamais perdu.",
+                color = TexteDoux,
+                fontSize = 12.5.sp
+            )
+        }
+    }
+
+    item {
+        CarteCompagnonHolo(
+            etat = etatActif,
+            profil = profilActif,
+            animer = true
+        )
+    }
+
+    item {
+        Text(
+            "Évolution de la lignée ${etatActif.espece.label}",
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = 16.5.sp
+        )
+    }
+
+    items(stades.chunked(2), key = { paire -> paire.joinToString("|") { it.niveau.toString() } }) { paire ->
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            paire.forEach { st ->
+                val debloque = etatActif.stade.niveau >= st.niveau
+                val courant = etatActif.stade.niveau == st.niveau
+                val etatApercu = EtatCompagnon(
+                    espece = etatActif.espece,
+                    stade = st,
+                    prochainStade = null,
+                    semainesXp = st.palierSemaines,
+                    progressionVersSuivant = 1f,
+                    affinite = etatActif.affinite,
+                    humeur = com.leoy.moncoach.data.HumeurCompagnon.EN_FORME,
+                    chromatique = false,
+                    semainesConsecutives = 0,
+                    couronneTribu = false,
+                    modeSobre = false,
+                    xpPoints = 0
+                )
+                CarteMonCoach(
+                    modifier = Modifier.weight(1f),
+                    couleur = if (courant) couleurEspece.copy(alpha = 0.14f) else Surface
+                ) {
+                    Column(
+                        Modifier.padding(10.dp).fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(if (debloque) Modifier else Modifier.alpha(0.28f)) {
+                            PortraitCompagnon(etat = etatApercu, taille = 78.dp, animer = false)
+                        }
+                        Text(
+                            if (debloque) st.nom else "Stade ${st.niveau}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp,
+                            color = if (courant) couleurEspece else TextePrincipal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            if (st.niveau == 0) "Semaine 0" else "Sem. ${st.palierSemaines.toInt()}+",
+                            fontSize = 11.5.sp,
+                            color = if (debloque) VertEnergie else TexteDoux,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+            if (paire.size == 1) Spacer(Modifier.weight(1f))
+        }
+    }
+
+    if (famille.size >= 2) {
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text("Escouade Familiale", fontWeight = FontWeight.ExtraBold, fontSize = 16.5.sp)
+        }
+        items(famille, key = { "esc_${it.first.id}" }) { (membre, histM) ->
+            val etatM = Compagnons.calculer(membre, histM, couronneTribu)
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.padding(12.dp).fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PortraitCompagnon(etat = etatM, taille = 54.dp, animer = false)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${membre.nomAffiche()} · ${etatM.stade.nom}",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            color = TextePrincipal
+                        )
+                        Text(
+                            "Lignée ${etatM.espece.label} · Stade ${etatM.stade.niveau}/5" +
+                                if (etatM.chromatique) " · Chroma ✨" else "",
+                            fontSize = 12.sp,
+                            color = TexteDoux
+                        )
+                    }
+                    if (couronneTribu) {
+                        Pastille("♛ Tribu", couleur = Color(0xFFFACC15))
+                    }
+                }
+            }
+        }
+    }
+
+    if (onChangerCompagnon != null) {
+        item {
+            Spacer(Modifier.height(4.dp))
+            CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+                Box(Modifier.padding(14.dp)) {
+                    SelecteurEspeceCompagnon(
+                        selection = profilActif.especeCompagnon,
+                        onChoisir = { onChangerCompagnon(it, profilActif.modeHoloSobriete) },
+                        modeSobre = profilActif.modeHoloSobriete,
+                        onModeSobreChange = if (!profilActif.estJunior()) ({ onChangerCompagnon(profilActif.especeCompagnon, it) }) else null
+                    )
+                }
+            }
         }
     }
 }

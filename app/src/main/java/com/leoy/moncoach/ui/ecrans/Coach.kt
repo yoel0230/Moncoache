@@ -68,6 +68,7 @@ import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Besoin
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.CelebrationCoach
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Conseils
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.Equipement
@@ -417,20 +418,33 @@ fun EcranCoach(
                                 val exoAct = Bibliotheque.parId(planAct.exerciceId)
                                 Spacer(Modifier.height(10.dp))
                                 val souffleCycle = ((repos % 10) < 4)
+                                val etatCompRepos = remember(profil, historique.size) {
+                                    Compagnons.calculer(profil, historique)
+                                }
                                 Box(
                                     Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
                                         .background(palette.surface2).padding(horizontal = 12.dp, vertical = 9.dp)
                                 ) {
-                                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Row(
+                                        Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        PortraitCompagnon(etat = etatCompRepos, taille = 48.dp, animer = false)
+                                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                Text(
+                                                    if (souffleCycle) "Inspire doucement (4 s)..." else "Expire longuement (6 s)...",
+                                                    color = if (souffleCycle) palette.bleuInfo else palette.vertEnergie,
+                                                    fontWeight = FontWeight.Bold, fontSize = 12.5.sp
+                                                )
+                                                Text("À suivre : S${etat.indexSerie + 1}/${planAct.series}", color = palette.texteTertiaire, fontSize = 12.sp, style = StyleTabulaire)
+                                            }
                                             Text(
-                                                if (souffleCycle) "Inspire doucement (4 s)..." else "Expire longuement (6 s)...",
-                                                color = if (souffleCycle) palette.bleuInfo else palette.vertEnergie,
-                                                fontWeight = FontWeight.Bold, fontSize = 12.5.sp
+                                                Compagnons.messageEncouragement(etatCompRepos, profil, enRepos = true),
+                                                color = palette.texteDoux, fontSize = 12.sp
                                             )
-                                            Text("À suivre : S${etat.indexSerie + 1}/${planAct.series}", color = palette.texteTertiaire, fontSize = 12.sp, style = StyleTabulaire)
                                         }
-                                        Text(Mentor.citationRepos(exoAct, Mentor.styleEffectif(profil)), color = palette.texteDoux, fontSize = 12.5.sp)
                                     }
                                 }
                             }

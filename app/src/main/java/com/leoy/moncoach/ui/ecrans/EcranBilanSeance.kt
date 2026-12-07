@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Mentor
@@ -77,13 +78,30 @@ internal fun EcranBilanSeance(
     var etirementRestant by remember { mutableStateOf(30) }
     var etirementsFaits by remember { mutableStateOf(emptySet<String>()) }
     var statutCarte by remember { mutableStateOf<String?>(null) }
+    val evolution = remember(seancePreview, historique.size) {
+        Compagnons.vientDevoluer(profil, historique, seancePreview)
+    }
+    val etatGardienApres = remember(seancePreview, historique.size) {
+        Compagnons.calculer(profil, listOf(seancePreview) + historique, maintenantMillis = seancePreview.dateMillis)
+    }
+    var montreCelebrationEvolution by remember(evolution) { mutableStateOf(evolution != null) }
+
+    if (montreCelebrationEvolution && evolution != null) {
+        DialogueCelebrationEvolution(
+            espece = profil.especeCompagnon,
+            ancien = evolution.first,
+            nouveau = evolution.second,
+            prenom = profil.nomAffiche(),
+            onContinuer = { montreCelebrationEvolution = false }
+        )
+    }
 
     val savePngLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("image/png")
     ) { uri: Uri? ->
         if (uri != null) {
             try {
-                val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique)
+                val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique, context = context)
                 context.contentResolver.openOutputStream(uri)?.use { out ->
                     bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
                 }
@@ -202,6 +220,40 @@ internal fun EcranBilanSeance(
                 }
             }
 
+            // v8.0 : Résumé du Gardien après la séance
+            Box(
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(palette.surface2)
+                    .clickable(enabled = evolution != null) { montreCelebrationEvolution = true }
+                    .padding(12.dp)
+            ) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    PortraitCompagnon(etat = etatGardienApres, taille = 54.dp, animer = false)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            "${etatGardienApres.stade.nom} · Stade ${etatGardienApres.stade.niveau}/5",
+                            color = palette.textePrincipal,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            if (evolution != null) "Évolution débloquée : ${evolution.first.nom} → ${evolution.second.nom} (toucher pour revoir)"
+                            else Compagnons.messageEncouragement(etatGardienApres, profil),
+                            color = if (evolution != null) palette.vertEnergie else palette.texteDoux,
+                            fontSize = 12.sp
+                        )
+                    }
+                    if (evolution != null) {
+                        Pastille("ÉVOLUÉ !", couleur = palette.vertEnergie)
+                    }
+                }
+            }
+
             // v7.0 : Carte Souvenir Dark Gym (PNG local + Partage système hors Junior)
             Box(
                 Modifier.fillMaxWidth()
@@ -222,7 +274,7 @@ internal fun EcranBilanSeance(
                             BoutonSecondaire(
                                 texte = "Partager",
                                 onClick = {
-                                    val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique)
+                                    val bmp = CarteSouvenirBitmap.generer(seancePreview, profil, bilan, historique, context = context)
                                     val ok = CarteSouvenirBitmap.partagerHorsLigne(
                                         context,
                                         bmp,

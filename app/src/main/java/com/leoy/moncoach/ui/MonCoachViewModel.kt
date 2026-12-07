@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.DefiFinisherGroupe
+import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeSeance
@@ -49,6 +50,7 @@ data class EtatUiMonCoach(
     val seanceGroupe: EtatSeanceGroupe? = null,
     val montreSeanceLibre: Boolean = false,
     val onglet: OngletApp = OngletApp.ACCUEIL,
+    val sanctuaireToken: Int = 0,
     val selectionFaite: Boolean = false,
     val montreSelection: Boolean = false,
     val enCreation: Boolean = false,
@@ -338,6 +340,23 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         store.sauverProfil(maj)
         val profils = store.chargerProfils()
         _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun majCompagnon(espece: EspeceCompagnon, modeSobre: Boolean) {
+        val p = _ui.value.actif ?: return
+        val maj = p.copy(especeCompagnon = espece, modeHoloSobriete = modeSobre)
+        store.sauverProfil(maj)
+        val profils = store.chargerProfils()
+        _ui.update { it.copy(profils = profils, familleHistoriques = rechargerFamille(profils)) }
+    }
+
+    fun ouvrirSanctuaireGardiens() {
+        _ui.update {
+            it.copy(
+                onglet = OngletApp.PROGRES,
+                sanctuaireToken = it.sanctuaireToken + 1
+            )
+        }
     }
 
     fun effacerHistorique() {

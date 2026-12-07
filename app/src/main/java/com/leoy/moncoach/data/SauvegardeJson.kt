@@ -35,7 +35,7 @@ object SauvegardeJson {
 
         return buildString {
             append("{\n")
-            append("  \"version\": 7,\n")
+            append("  \"version\": 8,\n")
             append("  \"actifId\": ").append(if (actifId != null) escJson(actifId) else "null").append(",\n")
             append("  \"coachVocal\": ").append(vocal).append(",\n")
             append("  \"profils\": [\n")
@@ -62,6 +62,8 @@ object SauvegardeJson {
                 append("      \"limites\": ").append(p.limites.joinToString(",", "[", "]") { escJson(it) }).append(",\n")
                 append("      \"debutCycleMillis\": ").append(p.debutCycleMillis).append(",\n")
                 append("      \"styleMentor\": ").append(escJson(p.styleMentor.name)).append(",\n")
+                append("      \"especeCompagnon\": ").append(escJson(p.especeCompagnon.name)).append(",\n")
+                append("      \"modeHoloSobriete\": ").append(p.modeHoloSobriete).append(",\n")
                 append("      \"historique\": [\n")
                 hist.forEachIndexed { idxH, s ->
                     append("        {")
@@ -113,7 +115,7 @@ object SauvegardeJson {
     fun importer(registre: RegistreProfils, json: String): Result<Int> = runCatching {
         val root = ParseurJson(json).parseObject()
         val version = (root["version"] as? Number)?.toInt() ?: error("Champ 'version' manquant")
-        require(version in 1..7) { "Version de sauvegarde non supportée : $version" }
+        require(version in 1..8) { "Version de sauvegarde non supportée : $version" }
 
         @Suppress("UNCHECKED_CAST")
         val profilsRaw = root["profils"] as? List<Map<String, Any?>> ?: error("Liste 'profils' invalide")
@@ -129,6 +131,10 @@ object SauvegardeJson {
             val style = (pMap["styleMentor"] as? String)?.let {
                 try { StyleMentor.valueOf(it) } catch (_: Exception) { null }
             } ?: StyleMentor.BIENVEILLANT
+            val espece = (pMap["especeCompagnon"] as? String)?.let {
+                try { EspeceCompagnon.valueOf(it) } catch (_: Exception) { null }
+            } ?: EspeceCompagnon.PYROX
+            val modeSobre = (pMap["modeHoloSobriete"] as? Boolean) ?: false
 
             @Suppress("UNCHECKED_CAST")
             val exclus = (pMap["exercicesExclus"] as? List<Any?>)?.mapNotNull { it as? String }?.toSet() ?: emptySet()
@@ -151,7 +157,9 @@ object SauvegardeJson {
                 exercicesExclus = exclus,
                 limites = limites,
                 debutCycleMillis = (pMap["debutCycleMillis"] as? Number)?.toLong() ?: 0L,
-                styleMentor = style
+                styleMentor = style,
+                especeCompagnon = espece,
+                modeHoloSobriete = modeSobre
             )
             val sauve = registre.sauverProfil(profil)
             nouveauxIds.add(sauve.id)

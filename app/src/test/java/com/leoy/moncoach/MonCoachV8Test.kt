@@ -1,0 +1,193 @@
+package com.leoy.moncoach
+
+import com.leoy.moncoach.data.AffiniteCompagnon
+import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.Entrepot
+import com.leoy.moncoach.data.Equipement
+import com.leoy.moncoach.data.EspeceCompagnon
+import com.leoy.moncoach.data.HumeurCompagnon
+import com.leoy.moncoach.data.Mentor
+import com.leoy.moncoach.data.Niveau
+import com.leoy.moncoach.data.Objectif
+import com.leoy.moncoach.data.Profil
+import com.leoy.moncoach.data.RegistreProfils
+import com.leoy.moncoach.data.SauvegardeJson
+import com.leoy.moncoach.data.SeanceFaite
+import com.leoy.moncoach.data.SerieFaite
+import com.leoy.moncoach.ui.CarteSouvenirBitmap
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.util.Calendar
+import java.util.TimeZone
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class MonCoachV8Test {
+
+    private class FauxEntrepot : Entrepot {
+        private val map = mutableMapOf<String, String>()
+        override fun lire(cle: String): String? = map[cle]
+        override fun ecrire(cle: String, valeur: String) { map[cle] = valeur }
+        override fun supprimer(cle: String) { map.remove(cle) }
+    }
+
+    private fun profilAdulte(espece: EspeceCompagnon = EspeceCompagnon.PYROX) = Profil(
+        objectif = Objectif.FORCE,
+        niveau = Niveau.INTERMEDIAIRE,
+        equipement = Equipement.SALLE,
+        joursParSemaine = 3,
+        age = 35,
+        poidsKg = 78.0,
+        id = "papa",
+        prenom = "Papa",
+        especeCompagnon = espece
+    )
+
+    private fun profilJunior(espece: EspeceCompagnon = EspeceCompagnon.AQUALYS) = Profil(
+        objectif = Objectif.FORME,
+        niveau = Niveau.DEBUTANT,
+        equipement = Equipement.CORPS,
+        joursParSemaine = 2,
+        age = 9,
+        poidsKg = 30.0,
+        id = "leo",
+        prenom = "Léo",
+        especeCompagnon = espece
+    )
+
+    private fun lundiBaseMillis(decalageSemaines: Int, jourOffset: Int = 0): Long {
+        val cal = Calendar.getInstance(TimeZone.getDefault()).apply {
+            set(2026, Calendar.OCTOBER, 5, 18, 0, 0) // Lundi fixe
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.WEEK_OF_YEAR, decalageSemaines)
+            add(Calendar.DAY_OF_YEAR, jourOffset)
+        }
+        return cal.timeInMillis
+    }
+
+    @Test
+    fun tousLesAssets3DSontPresentsDansAssetsCompagnons() {
+        val racines = listOf(File("src/main/assets/compagnons"), File("app/src/main/assets/compagnons"))
+        val dossier = racines.firstOrNull { it.isDirectory }
+        assertNotNull("Le dossier assets/compagnons doit exister", dossier)
+        Compagnons.tousLesAssets().forEach { asset ->
+            val f = File(dossier, asset)
+            assertTrue("Asset manquant : ${f.path}", f.isFile && f.length() > 1000L)
+        }
+    }
+
+    @Test
+    fun evolutionHebdomadaireZeroRegressionEtReposDoux() {
+        val p = profilAdulte(EspeceCompagnon.TERROK)
+        val maintenant = lundiBaseMillis(10, 0)
+
+        // Semaine 0 : aucune séance -> Œuf Énergétique (Stade 0)
+        val s0 = Compagnons.calculer(p, emptyList(), maintenantMillis = maintenant)
+        assertEquals(0, s0.stade.niveau)
+        assertEquals("Œuf Énergétique", s0.stade.nom)
+
+        // 1 semaine complète (3 séances dans la même semaine il y a 5 semaines) + 1 séance partielle (+0,5) -> Stade 1 (Galetou)
+        val hist = listOf(
+            SeanceFaite(lundiBaseMillis(5, 0), "Push", 1800, listOf(SerieFaite("dev-couche-barre", 8, 60.0))),
+            SeanceFaite(lundiBaseMillis(5, 2), "Pull", 1800, listOf(SerieFaite("rowing-barre", 8, 60.0))),
+            SeanceFaite(lundiBaseMillis(5, 4), "Legs", 1800, listOf(SerieFaite("squat-barre", 8, 80.0))),
+            SeanceFaite(lundiBaseMillis(4, 1), "Dos", 1500, listOf(SerieFaite("planche", 45, 0.0)))
+        )
+        val apresPause = Compagnons.calculer(p, hist, maintenantMillis = maintenant)
+        assertEquals(1.5, apresPause.semainesXp, 0.01)
+        assertEquals(1, apresPause.stade.niveau)
+        assertEquals("Galetou", apresPause.stade.nom)
+        // Pause > 5 jours -> Humeur REPOS mais zéro régression de stade !
+        assertEquals(HumeurCompagnon.REPOS, apresPause.humeur)
+    }
+
+    @Test
+    fun chromaDebloqueApresQuatreSemainesConsecutivesEtAffinite30Jours() {
+        val p = profilJunior(EspeceCompagnon.VOLTIX)
+        val maintenant = lundiBaseMillis(6, 5)
+
+        // 3 semaines consécutives -> pas encore Chroma
+        val troisSemaines = (4..6).flatMap { sem ->
+            listOf(
+                SeanceFaite(lundiBaseMillis(sem, 0), "Sprint", 1200, listOf(SerieFaite("jumping-jacks", 30, 0.0))),
+                SeanceFaite(lundiBaseMillis(sem, 3), "Agilité", 1200, listOf(SerieFaite("squat-poids-corps", 15, 0.0)))
+            )
+        }
+        val st3 = Compagnons.calculer(p, troisSemaines, maintenantMillis = maintenant)
+        assertFalse(st3.chromatique)
+        assertEquals(3, st3.semainesConsecutives)
+        assertEquals(AffiniteCompagnon.VITESSE, st3.affinite)
+
+        // 4e semaine consécutive -> Chroma activé + Humeur Rayonnant !
+        val quatreSemaines = troisSemaines + listOf(
+            SeanceFaite(lundiBaseMillis(3, 0), "Cardio", 1200, listOf(SerieFaite("fentes-poids-corps", 12, 0.0))),
+            SeanceFaite(lundiBaseMillis(3, 2), "Jambes", 1200, listOf(SerieFaite("squat-poids-corps", 15, 0.0)))
+        )
+        val st4 = Compagnons.calculer(p, quatreSemaines, couronneTribu = true, maintenantMillis = maintenant)
+        assertTrue(st4.chromatique)
+        assertEquals(4, st4.semainesConsecutives)
+        assertEquals(3, st4.stade.niveau) // 4.0 sem. -> Fulgugriffe
+        assertEquals("Fulgugriffe", st4.stade.nom)
+        assertEquals(HumeurCompagnon.RAYONNANT, st4.humeur)
+        assertTrue(st4.couronneTribu)
+    }
+
+    @Test
+    fun vientDevoluerDetectePassageStadeZeroVersStadeUn() {
+        val p = profilJunior(EspeceCompagnon.PYROX)
+        val s1 = SeanceFaite(lundiBaseMillis(8, 0), "Jour 1", 900, listOf(SerieFaite("pompes-genoux", 10, 0.0)))
+        val s2 = SeanceFaite(lundiBaseMillis(8, 2), "Jour 2", 900, listOf(SerieFaite("pompes-genoux", 12, 0.0)))
+        val evo = Compagnons.vientDevoluer(p, listOf(s1), s2)
+        assertNotNull(evo)
+        assertEquals(0, evo!!.first.niveau)
+        assertEquals(1, evo.second.niveau)
+        assertEquals("Étinçoux", evo.second.nom)
+    }
+
+    @Test
+    fun persistanceStoreEtSauvegardeJsonV8Retrocompatible() {
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        val papa = r.sauverProfil(profilAdulte(EspeceCompagnon.TERROK).copy(modeHoloSobriete = true))
+        val rechargé = r.profils().first { it.id == papa.id }
+        assertEquals(EspeceCompagnon.TERROK, rechargé.especeCompagnon)
+        assertTrue(rechargé.modeHoloSobriete)
+
+        val jsonV8 = SauvegardeJson.exporter(r)
+        assertTrue(jsonV8.contains("\"version\": 8"))
+        assertTrue(jsonV8.contains("\"especeCompagnon\": \"TERROK\""))
+
+        val r2 = RegistreProfils(FauxEntrepot())
+        assertTrue(SauvegardeJson.importer(r2, jsonV8).isSuccess)
+        val pImporte = r2.profils().single()
+        assertEquals(EspeceCompagnon.TERROK, pImporte.especeCompagnon)
+        assertTrue(pImporte.modeHoloSobriete)
+
+        // Rétrocompatibilité stricte d'une sauvegarde JSON v7 sans champs compagnon
+        val jsonV7Simule = jsonV8
+            .replace("\"version\": 8", "\"version\": 7")
+            .replace(Regex("""\s*"especeCompagnon": "TERROK","""), "")
+            .replace(Regex("""\s*"modeHoloSobriete": true,"""), "")
+        val r3 = RegistreProfils(FauxEntrepot())
+        assertTrue(SauvegardeJson.importer(r3, jsonV7Simule).isSuccess)
+        assertEquals(EspeceCompagnon.PYROX, r3.profils().single().especeCompagnon)
+        assertFalse(r3.profils().single().modeHoloSobriete)
+    }
+
+    @Test
+    fun carteSouvenirBitmapConserveDimensionsAvecGardien() {
+        val p = profilAdulte(EspeceCompagnon.AQUALYS)
+        val seance = SeanceFaite(lundiBaseMillis(10, 0), "Full Body", 2400, listOf(SerieFaite("dev-couche-barre", 8, 70.0)))
+        val bilan = Mentor.analyserFinSeance(seance, emptyList(), p)
+        val bmp = CarteSouvenirBitmap.generer(seance, p, bilan, emptyList(), context = null, couronneTribu = true)
+        assertEquals(900, bmp.width)
+        assertEquals(1120, bmp.height)
+    }
+}

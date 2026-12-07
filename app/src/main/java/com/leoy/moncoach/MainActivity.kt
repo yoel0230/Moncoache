@@ -245,13 +245,17 @@ class MainActivity : ComponentActivity() {
                                                 intentionPreventionId = ui.intentionPreventionId,
                                                 groupeFinisher = ui.groupeFinisher,
                                                 onValiderFinisherGroupe = { vm.validerFinisherGroupe() },
-                                                onFermerFinisherGroupe = { vm.fermerFinisherGroupe() }
+                                                onFermerFinisherGroupe = { vm.fermerFinisherGroupe() },
+                                                familleHistoriques = ui.familleHistoriques,
+                                                bonusCoopSemaine = ui.bonusCoopSemaine,
+                                                onOuvrirSanctuaire = { vm.ouvrirSanctuaireGardiens() }
                                             )
                                             OngletApp.SEANCE -> {
                                                 if (groupe != null) {
                                                     val profilCourant = groupe.profilCourant
                                                     val etatCourant = groupe.etatCourant
                                                     val suivantPair = groupe.prochainParticipant()
+                                                    androidx.compose.runtime.key(profilCourant.id) {
                                                     EcranCoach(
                                                         etat = etatCourant,
                                                         equipement = profilCourant.equipementPour(ui.modeJour),
@@ -367,6 +371,7 @@ class MainActivity : ComponentActivity() {
                                                             }
                                                         }
                                                     )
+                                                    }
                                                 } else {
                                                     val s = ui.seance
                                                     if (s == null) {
@@ -405,7 +410,9 @@ class MainActivity : ComponentActivity() {
                                                 intentionPreventionId = ui.intentionPreventionId,
                                                 onProgrammerPrevention = { vm.programmerPrevention(it) },
                                                 bonusCoopSemaine = ui.bonusCoopSemaine,
-                                                onRelancerSeance = { vm.demarrerSeance(it) }
+                                                onRelancerSeance = { vm.demarrerSeance(it) },
+                                                ouvrirSanctuaireToken = ui.sanctuaireToken,
+                                                onChangerCompagnon = { esp, sobre -> vm.majCompagnon(esp, sobre) }
                                             )
                                             OngletApp.PROFIL -> EcranProfil(
                                                 profil = p,
@@ -419,6 +426,7 @@ class MainActivity : ComponentActivity() {
                                                 onLimitesChange = { vm.majLimites(it) },
                                                 onRestaurerExclusion = { vm.restaurerExclusion(it) },
                                                 onStyleMentorChange = { vm.majStyleMentor(it) },
+                                                onCompagnonChange = { esp, sobre -> vm.majCompagnon(esp, sobre) },
                                                 onExporterJson = { vm.exporterJson() },
                                                 onImporterJson = { vm.importerJson(it) }
                                             )

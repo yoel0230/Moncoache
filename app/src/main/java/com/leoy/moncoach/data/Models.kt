@@ -151,7 +151,10 @@ data class Profil(
     // v4.0 : début du cycle de périodisation de 4 semaines (millis, 0 = pas encore démarré).
     val debutCycleMillis: Long = 0L,
     // v5.0 : personnalité du coach-mentor choisie par le profil.
-    val styleMentor: StyleMentor = StyleMentor.BIENVEILLANT
+    val styleMentor: StyleMentor = StyleMentor.BIENVEILLANT,
+    // v8.0 : compagnon évolutif « Les Gardiens du Mouvement ».
+    val especeCompagnon: EspeceCompagnon = EspeceCompagnon.PYROX,
+    val modeHoloSobriete: Boolean = false
 ) {
     fun estComplet(): Boolean = age != null && poidsKg != null
 

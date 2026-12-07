@@ -69,7 +69,9 @@ class RegistreProfils(private val e: Entrepot) {
         // v4.0 : exclusions, limites, début de cycle (absents des lignes v3.x -> valeurs par défaut)
         p.exercicesExclus.joinToString(","), p.limites.joinToString(","), p.debutCycleMillis.toString(),
         // v5.0 : style du coach-mentor
-        p.styleMentor.name
+        p.styleMentor.name,
+        // v8.0 : compagnon évolutif
+        p.especeCompagnon.name, p.modeHoloSobriete.toString()
     ).joinToString("|")
 
     private fun ligneEnProfil(ligne: String): Profil? = try {
@@ -93,7 +95,11 @@ class RegistreProfils(private val e: Entrepot) {
             debutCycleMillis = c.getOrNull(14)?.toLongOrNull() ?: 0L,
             styleMentor = c.getOrNull(15)?.let { nom ->
                 try { StyleMentor.valueOf(nom) } catch (_: Exception) { null }
-            } ?: StyleMentor.BIENVEILLANT
+            } ?: StyleMentor.BIENVEILLANT,
+            especeCompagnon = c.getOrNull(16)?.let { nom ->
+                try { EspeceCompagnon.valueOf(nom) } catch (_: Exception) { null }
+            } ?: EspeceCompagnon.PYROX,
+            modeHoloSobriete = c.getOrNull(17)?.toBoolean() ?: false
         )
     } catch (ex: Exception) { null }
 

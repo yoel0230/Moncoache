@@ -41,6 +41,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Equipement
+import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.Niveau
 import com.leoy.moncoach.data.Objectif
 import com.leoy.moncoach.data.Profil
@@ -68,6 +69,8 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
     var barreMaison by remember { mutableStateOf(initial?.barreFixe ?: false) }
     var jours by remember { mutableStateOf(initial?.joursParSemaine ?: 3) }
     var styleMentor by remember { mutableStateOf(initial?.styleMentor ?: StyleMentor.BIENVEILLANT) }
+    var especeCompagnon by remember { mutableStateOf(initial?.especeCompagnon ?: EspeceCompagnon.PYROX) }
+    var modeSobre by remember { mutableStateOf(initial?.modeHoloSobriete ?: false) }
     var ageTxt by remember { mutableStateOf(initial?.age?.toString() ?: "") }
     var poidsTxt by remember {
         mutableStateOf(initial?.poidsKg?.let { if (it % 1.0 == 0.0) it.toInt().toString() else it.toString() } ?: "")
@@ -112,7 +115,9 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
         exercicesExclus = initial?.exercicesExclus ?: emptySet(),
         limites = initial?.limites ?: emptySet(),
         debutCycleMillis = initial?.debutCycleMillis ?: 0L,
-        styleMentor = styleMentor
+        styleMentor = styleMentor,
+        especeCompagnon = especeCompagnon,
+        modeHoloSobriete = if (estJuniorSaisi) false else modeSobre
     )
 
     Column(
@@ -223,6 +228,14 @@ fun EcranOnboarding(initial: Profil?, onValider: (Profil) -> Unit, onAnnuler: ((
                                 color = palette.orangeAccent, fontSize = 13.sp, fontWeight = FontWeight.SemiBold
                             )
                         }
+                    }
+                    item {
+                        SelecteurEspeceCompagnon(
+                            selection = especeCompagnon,
+                            onChoisir = { especeCompagnon = it },
+                            modeSobre = modeSobre,
+                            onModeSobreChange = if (!estJuniorSaisi) ({ modeSobre = it }) else null
+                        )
                     }
                 }
                 1 -> {

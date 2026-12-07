@@ -35,6 +35,8 @@ import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.SeanceFaite
@@ -68,6 +70,7 @@ fun EcranProfil(
     onLimitesChange: (Set<String>) -> Unit = {},
     onRestaurerExclusion: (String) -> Unit = {},
     onStyleMentorChange: (StyleMentor) -> Unit = {},
+    onCompagnonChange: (EspeceCompagnon, Boolean) -> Unit = { _, _ -> },
     onExporterJson: () -> String = { "" },
     onImporterJson: (String) -> Result<Int> = { Result.success(0) }
 ) {
@@ -75,9 +78,10 @@ fun EcranProfil(
     val versionNom = remember(context) {
         try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "7.0.0"
-        } catch (_: Exception) { "7.0.0" }
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "8.0.0"
+        } catch (_: Exception) { "8.0.0" }
     }
+    var montreChoixGardien by remember { mutableStateOf(false) }
     var confirmeEffacement by remember { mutableStateOf(false) }
     var montreAPropos by remember { mutableStateOf(false) }
     var montreCalculsMoteur by remember { mutableStateOf(false) }
@@ -217,6 +221,42 @@ fun EcranProfil(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            val etatComp = remember(profil, historique.size) { Compagnons.calculer(profil, historique) }
+            CarteMonCoach(modifier = Modifier.fillMaxWidth().clickable { montreChoixGardien = !montreChoixGardien }) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        PortraitCompagnon(etat = etatComp, taille = 60.dp, animer = false)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("Mon Gardien Évolutif", fontWeight = FontWeight.Bold, color = VertEnergie)
+                            Text(
+                                "${etatComp.stade.nom} · Lignée ${etatComp.espece.label} (Stade ${etatComp.stade.niveau}/5)",
+                                color = TextePrincipal,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                        Pastille(
+                            texte = if (montreChoixGardien) "▴ Fermer" else "Changer",
+                            couleur = if (montreChoixGardien) VertEnergie else TexteDoux
+                        )
+                    }
+                    AnimatedVisibility(visible = montreChoixGardien) {
+                        SelecteurEspeceCompagnon(
+                            selection = profil.especeCompagnon,
+                            onChoisir = { onCompagnonChange(it, profil.modeHoloSobriete) },
+                            modeSobre = profil.modeHoloSobriete,
+                            onModeSobreChange = if (!profil.estJunior()) ({ onCompagnonChange(profil.especeCompagnon, it) }) else null
+                        )
                     }
                 }
             }
