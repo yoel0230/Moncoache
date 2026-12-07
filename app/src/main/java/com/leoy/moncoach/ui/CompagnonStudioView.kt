@@ -17,7 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -317,15 +317,14 @@ fun CarteCompagnonHolo(
     val couleurEspece = Color(etat.espece.couleurHex)
     val density = LocalDensity.current.density
     var dragX by remember { mutableStateOf(0f) }
-    var dragY by remember { mutableStateOf(0f) }
 
     val rotY by animateFloatAsState(
-        targetValue = (dragX / 18f).coerceIn(-12f, 12f),
+        targetValue = (dragX / 16f).coerceIn(-11f, 11f),
         animationSpec = spring(stiffness = 280f),
         label = "holoRotY"
     )
     val rotX by animateFloatAsState(
-        targetValue = (-dragY / 18f).coerceIn(-12f, 12f),
+        targetValue = if (dragX != 0f) -2.5f else 0f,
         animationSpec = spring(stiffness = 280f),
         label = "holoRotX"
     )
@@ -370,21 +369,20 @@ fun CarteCompagnonHolo(
                 shape = RoundedCornerShape(22.dp)
             )
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragEnd = { dragX = 0f; dragY = 0f },
-                    onDragCancel = { dragX = 0f; dragY = 0f },
-                    onDrag = { change, dragAmount ->
+                detectHorizontalDragGestures(
+                    onDragEnd = { dragX = 0f },
+                    onDragCancel = { dragX = 0f },
+                    onHorizontalDrag = { change, dragAmount ->
                         change.consume()
-                        dragX = (dragX + dragAmount.x).coerceIn(-216f, 216f)
-                        dragY = (dragY + dragAmount.y).coerceIn(-216f, 216f)
+                        dragX = (dragX + dragAmount).coerceIn(-180f, 180f)
                     }
                 )
             }
-            .padding(16.dp)
+            .padding(13.dp)
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // En-tête lignée + Chroma + Stade
@@ -393,7 +391,11 @@ fun CarteCompagnonHolo(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.weight(1f).padding(end = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Pastille(etat.espece.element, couleur = couleurEspece)
                     if (etat.chromatique) {
                         Pastille("Chroma", couleur = Color(0xFFE879F9))
@@ -402,10 +404,10 @@ fun CarteCompagnonHolo(
                 Pastille("Stade ${etat.stade.niveau} / 5", couleur = VertEnergie)
             }
 
-            // Grand portrait 3D Studio
+            // Portrait 3D Studio proportionné pour rester entièrement visible à l'écran
             PortraitCompagnon(
                 etat = etat,
-                taille = 204.dp,
+                taille = 148.dp,
                 animer = animer
             )
 
@@ -481,25 +483,23 @@ fun CarteCompagnonHolo(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(Surface2)
-                    .padding(11.dp)
+                    .padding(10.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         "Spécialisation 30 j : ${etat.affinite.label}",
                         color = VertEnergie,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        etat.stade.description,
+                        "${etat.stade.description} ${Compagnons.messageEncouragement(etat, profil)}",
                         color = TexteDoux,
-                        fontSize = 12.5.sp
-                    )
-                    Text(
-                        Compagnons.messageEncouragement(etat, profil),
-                        color = TextePrincipal,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontSize = 12.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

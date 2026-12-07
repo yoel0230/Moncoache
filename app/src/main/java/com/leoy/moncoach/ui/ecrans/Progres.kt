@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -109,7 +111,10 @@ fun EcranProgres(
     val scores = Stats.scoresParGroupe(historique)
     val maxScore = (scores.values.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
     val junior = profilActif.estJunior()
-    var sousOnglet by remember(junior) { mutableStateOf(0) }
+    var sousOnglet by remember(junior) {
+        mutableStateOf(if (ouvrirSanctuaireToken > 0) (if (junior) 0 else 2) else 0)
+    }
+    val listState = rememberLazyListState()
     var montreAjoutPesee by remember { mutableStateOf(false) }
     var seanceReplayDate by remember { mutableStateOf<Long?>(null) }
     val couronneTribu = remember(famille, bonusCoopSemaine) {
@@ -119,6 +124,7 @@ fun EcranProgres(
     LaunchedEffect(ouvrirSanctuaireToken, junior) {
         if (ouvrirSanctuaireToken > 0) {
             sousOnglet = if (junior) 0 else 2
+            listState.scrollToItem(0)
         }
     }
 
@@ -159,7 +165,9 @@ fun EcranProgres(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -1083,11 +1091,11 @@ private fun LazyListScope.sectionSanctuaireGardiens(
 
     item {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text("Sanctuaire des Gardiens", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp)
+            Text("Sanctuaire des Gardiens", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp)
             Text(
-                "Glisse sur la carte pour l'effet 3D. Aucun progrès n'est jamais perdu.",
+                "Glisse horizontalement sur la carte · Zéro régression",
                 color = TexteDoux,
-                fontSize = 12.5.sp
+                fontSize = 12.sp
             )
         }
     }

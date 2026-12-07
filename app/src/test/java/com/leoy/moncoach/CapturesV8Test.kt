@@ -5,7 +5,10 @@ import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -139,14 +142,18 @@ class CapturesV8Test {
         val famille = listOf(papa to histPapa, leo to histPapa.take(10), maya to histPapa.take(3))
         composeRule.setContent {
             MonCoachTheme {
-                Box(Modifier.fillMaxSize().background(Fond)) {
-                    EcranProgres(
-                        historique = histPapa,
-                        profilActif = papa,
-                        famille = famille,
-                        ouvrirSanctuaireToken = 1,
-                        bonusCoopSemaine = 1
-                    )
+                Column(Modifier.fillMaxSize().background(Fond)) {
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        EcranProgres(
+                            historique = histPapa,
+                            profilActif = papa,
+                            famille = famille,
+                            ouvrirSanctuaireToken = 1,
+                            bonusCoopSemaine = 1
+                        )
+                    }
+                    // Simulation de la NavigationBar (76 dp) présente dans MainActivity
+                    Box(Modifier.fillMaxWidth().height(76.dp).background(com.leoy.moncoach.ui.Surface))
                 }
             }
         }
