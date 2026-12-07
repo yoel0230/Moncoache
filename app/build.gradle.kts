@@ -12,8 +12,8 @@ android {
         applicationId = "com.leoy.moncoach"
         minSdk = 26
         targetSdk = 35
-        versionCode = 14
-        versionName = "4.3.0"
+        versionCode = 15
+        versionName = "4.3.1"
     }
 
     buildTypes {
@@ -29,22 +29,26 @@ android {
     // v4.2.1 — Banc de captures d'écran JVM (Robolectric, mode graphique
     // NATIVE) : les tests de capture (src/test/.../CapturesEcransTest.kt)
     // rendent les écrans en PNG sans appareil. Robolectric a besoin des
-    // ressources fusionnées (polices, assets GIF) et de son android-all
-    // pré-téléchargé (TLS Java cassé dans cet environnement → mode offline,
-    // jar copié dans ~/workspace/tools/robolectric-deps/).
+    // ressources fusionnées (polices, assets GIF).
+    // v4.3.1 — Plus de chemins en dur hors du dépôt : le mode hors-ligne de
+    // Robolectric (android-all pré-téléchargé) n'est activé que si le dossier
+    // ../tools/robolectric-deps existe (poste d'origine) ; ailleurs (CI, autre
+    // contributeur) Robolectric télécharge normalement. Les captures vont dans
+    // ../your_files/moncoach/captures si ce dossier existe, sinon dans app/build/captures.
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
             all {
-                it.systemProperty("robolectric.offline", "true")
-                it.systemProperty(
-                    "robolectric.dependency.dir",
-                    File(rootProject.projectDir, "../tools/robolectric-deps").absolutePath
-                )
-                it.systemProperty(
-                    "moncoach.captures.dir",
-                    File(rootProject.projectDir, "../your_files/moncoach/captures").absolutePath
-                )
+                val depsRobolectric = File(rootProject.projectDir, "../tools/robolectric-deps")
+                if (depsRobolectric.isDirectory) {
+                    it.systemProperty("robolectric.offline", "true")
+                    it.systemProperty("robolectric.dependency.dir", depsRobolectric.absolutePath)
+                }
+                val dossierOrigine = File(rootProject.projectDir, "../your_files/moncoach")
+                val dossierCaptures =
+                    if (dossierOrigine.isDirectory) File(dossierOrigine, "captures")
+                    else File(layout.buildDirectory.get().asFile, "captures")
+                it.systemProperty("moncoach.captures.dir", dossierCaptures.absolutePath)
             }
         }
     }

@@ -184,7 +184,7 @@ object Moteur {
                     explication = "+${fmt(charge - chargeReelle)} kg : tu as fait ${dernieres.size}×${f.last} la dernière fois."
                     reps = f.first
                 } else {
-                    reps = minOf(f.last + 1, f.last + 2)
+                    reps = f.last + 1
                     explication = "+1 rep : tu as atteint le haut de la fourchette (${f.last} reps) la dernière fois."
                 }
             }

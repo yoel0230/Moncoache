@@ -1,1 +1,2 @@
-# StreamVue — règles ProGuard par défaut (Media3 garde ses règles via consumer rules)
+# MonCoach — règles ProGuard / R8 (aucune règle spécifique pour l'instant).
+# La minification est désactivée en release (voir app/build.gradle.kts).
