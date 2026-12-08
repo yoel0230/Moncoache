@@ -771,7 +771,7 @@ fun GraphiquesForceEtVolume(
                                 }
                             }
                     ) {
-                        val couleurLigne = TexteTertiaire.copy(alpha = 0.25f)
+                        val couleurLigne = palette.texteTertiaire.copy(alpha = 0.25f)
                         listOf(0.08f, 0.5f, 0.92f).forEach { f ->
                             drawLine(couleurLigne, Offset(0f, size.height * f), Offset(size.width, size.height * f), strokeWidth = 1f)
                         }
@@ -974,10 +974,11 @@ fun CarteRegulariteEtComparaison(historique: List<SeanceFaite>) {
                             val formeCarre = RoundedCornerShape(7.dp)
                             when {
                                 epoch > aujourdhuiEpoch -> {
+                                    val palette = MonCoachPalette
                                     Box(Modifier.width(34.dp).height(22.dp)) {
                                         Canvas(Modifier.fillMaxSize()) {
                                             drawRoundRect(
-                                                color = TexteTertiaire,
+                                                color = palette.texteTertiaire,
                                                 style = Stroke(
                                                     width = 1.2.dp.toPx(),
                                                     pathEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)

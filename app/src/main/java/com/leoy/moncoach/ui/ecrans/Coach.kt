@@ -143,7 +143,8 @@ fun EcranCoach(
     prochainMembreRelais: String? = null,
     onPasserRelaisSuivant: (() -> Unit)? = null,
     couronneTribu: Boolean = false,
-    estDernierParticipant: Boolean = true
+    estDernierParticipant: Boolean = true,
+    vocalPartage: CoachVocal? = null
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
@@ -170,12 +171,13 @@ fun EcranCoach(
         onDispose { try { toneGenerator?.release() } catch (_: Exception) { } }
     }
 
-    val vocal = remember(coachVocalActif) {
-        if (coachVocalActif) CoachVocal(context) else null
+    val vocalLocal = remember(coachVocalActif, vocalPartage == null) {
+        if (vocalPartage == null && coachVocalActif) CoachVocal(context) else null
     }
-    DisposableEffect(vocal) {
-        onDispose { vocal?.fermer() }
+    DisposableEffect(vocalLocal) {
+        onDispose { vocalLocal?.fermer() }
     }
+    val vocal = vocalPartage ?: vocalLocal
 
     DisposableEffect(vueLocale) {
         vueLocale.keepScreenOn = true
@@ -321,11 +323,15 @@ fun EcranCoach(
     val supersetTermines = remember(etat.debutMillis) { mutableSetOf<Int>() }
     val autocollantsSession = remember(etat.debutMillis) { mutableSetOf<String>() }
 
-    var chronoSec by remember(etat.indexExo, exoIdActuel) { mutableStateOf(0) }
+    val cleChronoExo = "${etat.indexExo}|$exoIdActuel"
+    if (etat.chronoExoCle != cleChronoExo) {
+        etat.chronoExoCle = cleChronoExo
+        etat.chronoExoSec = 0
+    }
     var chronoActif by remember(etat.indexExo, exoIdActuel) { mutableStateOf(true) }
     LaunchedEffect(etat.indexExo, exoIdActuel, chronoActif, etat.reposRestant == null, etat.celebration == null, enCoursExercice) {
         if (enCoursExercice && chronoActif && etat.reposRestant == null && etat.celebration == null) {
-            while (true) { delay(1000); chronoSec += 1 }
+            while (true) { delay(1000); etat.chronoExoSec += 1 }
         }
     }
 
@@ -576,7 +582,7 @@ fun EcranCoach(
                                     etat.reposTotal = plan.reposSec
                                     etat.reposRestant = plan.reposSec
                                 } else {
-                                    etat.dureesExo[plan.exerciceId] = (etat.dureesExo[plan.exerciceId] ?: 0) + chronoSec
+                                    etat.dureesExo[plan.exerciceId] = (etat.dureesExo[plan.exerciceId] ?: 0) + etat.chronoExoSec
                                     if (CelebrationCoach.requise(profil, exerciceTermine = true, exerciceId = plan.exerciceId)) {
                                         val (nouvelle, gagne) = Autocollants.enregistrer(etat.autocollants, plan.exerciceId, System.currentTimeMillis())
                                         etat.autocollants = nouvelle
@@ -668,7 +674,7 @@ fun EcranCoach(
                                             tint = if (chronoActif) palette.vertEnergie else palette.orangeAccent,
                                             modifier = Modifier.size(14.dp)
                                         )
-                                        Text(Durees.format(chronoSec), fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, color = palette.textePrincipal)
+                                        Text(Durees.format(etat.chronoExoSec), fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, color = palette.textePrincipal)
                                     }
                                 }
                                 // Outils Kinetic Studio + Consignes alignés sans chevauchement sur 360 dp
@@ -1154,7 +1160,7 @@ fun EcranCoach(
                                 return@BoutonPrincipal
                             }
 
-                            etat.dureesExo[plan.exerciceId] = (etat.dureesExo[plan.exerciceId] ?: 0) + chronoSec
+                            etat.dureesExo[plan.exerciceId] = (etat.dureesExo[plan.exerciceId] ?: 0) + etat.chronoExoSec
                             if (coachVocalActif) {
                                 vocal?.parler("Exercice terminé, bravo !", urgent = false)
                             }
@@ -1361,34 +1367,35 @@ internal fun formatReposCourt(sec: Int): String = when {
 
 @Composable
 private fun PastilleSerieTexte(texte: String, etatPastille: Int, onClick: (() -> Unit)? = null) {
+    val palette = MonCoachPalette
     val forme = RoundedCornerShape(999.dp)
     when (etatPastille) {
         0 -> Box(
-            Modifier.clip(forme).background(VertEnergie.copy(alpha = 0.16f))
+            Modifier.clip(forme).background(palette.vertEnergie.copy(alpha = 0.16f))
                 .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Icon(IconeCoche, contentDescription = "Série faite", tint = VertEnergie, modifier = Modifier.size(14.dp))
-                Text(texte, color = VertEnergie, fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, maxLines = 1, softWrap = false)
+                Icon(IconeCoche, contentDescription = "Série faite", tint = palette.vertEnergie, modifier = Modifier.size(14.dp))
+                Text(texte, color = palette.vertEnergie, fontWeight = FontWeight.Bold, fontSize = 13.sp, style = StyleTabulaire, maxLines = 1, softWrap = false)
             }
         }
         1 -> Box(
             Modifier.clip(forme).border(1.5.dp, AccentAplat, forme)
                 .padding(horizontal = 12.dp, vertical = 7.dp)
         ) {
-            Text(texte, color = TextePrincipal, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false)
+            Text(texte, color = palette.textePrincipal, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, softWrap = false)
         }
         else -> Box {
             Canvas(Modifier.matchParentSize()) {
                 drawRoundRect(
-                    color = TexteTertiaire,
+                    color = palette.texteTertiaire,
                     style = Stroke(width = 1.2.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f), 0f)),
                     cornerRadius = CornerRadius(999.dp.toPx(), 999.dp.toPx())
                 )
             }
             Text(
-                texte, color = TexteTertiaire, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
+                texte, color = palette.texteTertiaire, fontWeight = FontWeight.SemiBold, fontSize = 13.sp,
                 maxLines = 1, softWrap = false,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
             )

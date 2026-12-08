@@ -327,5 +327,18 @@ class MonCoachV8Test {
         val bmp = CarteSouvenirBitmap.generer(seanceLongue, pLong, bilan, emptyList(), context = null, couronneTribu = true)
         assertEquals(900, bmp.width)
         assertEquals(1120, bmp.height)
+
+        // EtatSeance.chronoExoSec survit à un changement de participant dans EtatSeanceGroupe
+        val pB = profilJunior(EspeceCompagnon.AQUALYS)
+        val progA = Programme.generer(pA)
+        val progB = Programme.generer(pB)
+        val etatA = com.leoy.moncoach.ui.EtatSeance(progA.first())
+        val etatB = com.leoy.moncoach.ui.EtatSeance(progB.first())
+        val groupe = com.leoy.moncoach.ui.EtatSeanceGroupe(listOf(pA to etatA, pB to etatB))
+        etatA.chronoExoSec = 42
+        groupe.basculerSuivant()
+        assertEquals(0, groupe.etatCourant.chronoExoSec)
+        groupe.basculerSuivant()
+        assertEquals(42, groupe.etatCourant.chronoExoSec)
     }
 }

@@ -58,7 +58,7 @@ object Bibliotheque {
             "Mains au mur, à hauteur d'épaules, pieds reculés.", "Descends le buste vers le mur, corps gainé.", "Pousse pour revenir.", "Recule les pieds pour plus de difficulté."),
         ex("ecarte-halteres", "Écarté aux haltères", Groupe.PECTORAUX, Besoin.HALTERES, false, AnimationPattern.FLY, "dev-couche-halteres",
             "Allongé, haltères au-dessus de la poitrine, coudes légèrement fléchis.", "Ouvre les bras en arc de cercle.", "Descends jusqu'à l'étirement, sans forcer l'épaule.", "Referme en contractant les pectoraux."),
-        ex("dips", "Dips entre deux chaises", Groupe.PECTORAUX, Besoin.CORPS, true, AnimationPattern.DIP, "pompes",
+        ex("dips", "Dips entre deux chaises", Groupe.BRAS, Besoin.CORPS, true, AnimationPattern.DIP, "pompes",
             "Mains sur une chaise derrière toi, l'autre chaise sous les talons.", "Descends en fléchissant les coudes, buste légèrement penché.", "Descends jusqu'à 90° aux coudes.", "Pousse jusqu'à tendre les bras."),
         // ---- Dos ----
         // v3.1 : les tractions sont rattachées à l'équipement BARRE_FIXE (elles

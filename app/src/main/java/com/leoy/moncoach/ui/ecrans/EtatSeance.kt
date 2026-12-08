@@ -47,6 +47,9 @@ class EtatSeance(jour: JourProgramme, val debutMillis: Long = System.currentTime
     var supersetPaire by mutableStateOf<Pair<Int, Int>?>(null)
     // v8.1 : horodatage figé dès l'entrée sur le bilan final (évite de gonfler la durée pendant les étirements)
     var finMillis by mutableStateOf<Long?>(null)
+    // v8.1.0 : chronomètre d'exercice conservé sur l'état pour survivre aux relais Duo/Trio
+    var chronoExoSec by mutableStateOf(0)
+    var chronoExoCle by mutableStateOf("")
 
     val totalSeries: Int get() = plans.sumOf { it.series }
     val seriesFaites: Int get() = logs.size

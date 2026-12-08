@@ -219,7 +219,7 @@ private fun posePour(pattern: AnimationPattern, k: Float, m: Float): Pose = when
                 knee2 = Offset(0.64f, 0.52f), ankle2 = Offset(0.66f, 0.72f)), k)
 }
 
-private fun DrawScope.dessinerScene(pattern: AnimationPattern, phase: Float) {
+private fun DrawScope.dessinerScene(pattern: AnimationPattern, phase: Float, palette: PaletteMonCoach) {
     val w = size.width; val h = size.height
     fun pt(o: Offset) = Offset(o.x * w, o.y * h)
     val trait = 5.dp.toPx()
@@ -227,7 +227,7 @@ private fun DrawScope.dessinerScene(pattern: AnimationPattern, phase: Float) {
     val k = ((1 - cos(2 * PI * phase)) / 2).toFloat() // aller-retour fluide 0->1->0
     val m = sin(2 * PI * phase).toFloat()
     val pose = posePour(pattern, k, m)
-    val decor = TexteDoux.copy(alpha = 0.55f)
+    val decor = palette.texteDoux.copy(alpha = 0.55f)
 
     // ---- Décor selon le patron ----
     when (pattern) {
@@ -251,8 +251,8 @@ private fun DrawScope.dessinerScene(pattern: AnimationPattern, phase: Float) {
     }
 
     // ---- Personnage bâton ----
-    val corps = VertEnergie
-    val corpsLoin = VertEnergie.copy(alpha = 0.4f)
+    val corps = palette.vertEnergie
+    val corpsLoin = palette.vertEnergie.copy(alpha = 0.4f)
     fun segment(a: Offset, b: Offset, couleur: androidx.compose.ui.graphics.Color) =
         drawLine(couleur, pt(a), pt(b), trait, StrokeCap.Round)
 
@@ -278,13 +278,13 @@ private fun DrawScope.dessinerScene(pattern: AnimationPattern, phase: Float) {
     )
     if (avecCharge) {
         val r = size.minDimension * 0.032f
-        drawCircle(OrangeAccent, radius = r, center = pt(pose.hand))
-        pose.hand2?.let { drawCircle(OrangeAccent, radius = r, center = pt(it)) }
+        drawCircle(palette.orangeAccent, radius = r, center = pt(pose.hand))
+        pose.hand2?.let { drawCircle(palette.orangeAccent, radius = r, center = pt(it)) }
         if (pattern == AnimationPattern.SQUAT) { // barre sur les épaules
-            drawLine(OrangeAccent, pt(pose.shoulder.copy(x = pose.shoulder.x - 0.16f)), pt(pose.shoulder.copy(x = pose.shoulder.x + 0.16f)), traitFin, StrokeCap.Round)
+            drawLine(palette.orangeAccent, pt(pose.shoulder.copy(x = pose.shoulder.x - 0.16f)), pt(pose.shoulder.copy(x = pose.shoulder.x + 0.16f)), traitFin, StrokeCap.Round)
         }
         if (pattern == AnimationPattern.PUSH_HORIZONTAL) { // barre au-dessus de la poitrine
-            drawLine(OrangeAccent, pt(pose.hand.copy(y = pose.hand.y - 0.05f)), pt(pose.hand.copy(y = pose.hand.y + 0.05f)), traitFin, StrokeCap.Round)
+            drawLine(palette.orangeAccent, pt(pose.hand.copy(y = pose.hand.y - 0.05f)), pt(pose.hand.copy(y = pose.hand.y + 0.05f)), traitFin, StrokeCap.Round)
         }
     }
 }
@@ -308,13 +308,14 @@ fun AnimationExercice(
     )
     val phase = if (enLecture) phaseAnimee else 0.25f
 
+    val palette = MonCoachPalette
     Column(modifier) {
         Box(
             Modifier.fillMaxWidth()
                 .aspectRatio(if (compact) 1f else 1.55f)
-                .background(Surface2, RoundedCornerShape(14.dp))
+                .background(palette.surface2, RoundedCornerShape(14.dp))
         ) {
-            Canvas(Modifier.fillMaxSize().padding(6.dp)) { dessinerScene(pattern, phase) }
+            Canvas(Modifier.fillMaxSize().padding(6.dp)) { dessinerScene(pattern, phase, palette) }
             Box(
                 Modifier.align(Alignment.TopStart).padding(6.dp)
                     .background(Surface.copy(alpha = 0.78f), RoundedCornerShape(8.dp))

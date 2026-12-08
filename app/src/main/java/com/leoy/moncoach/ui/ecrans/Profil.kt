@@ -89,8 +89,8 @@ fun EcranProfil(
     val versionNom = remember(context) {
         try {
             @Suppress("DEPRECATION")
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "8.0.0"
-        } catch (_: Exception) { "8.0.0" }
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "8.1.0"
+        } catch (_: Exception) { "8.1.0" }
     }
     var montreChoixGardien by remember { mutableStateOf(false) }
     var confirmeEffacement by remember { mutableStateOf(false) }

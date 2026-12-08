@@ -31,6 +31,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,6 +70,8 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+@Composable
+@ReadOnlyComposable
 internal fun pastilleAjustement(explication: String): Pair<String, Color> {
     if (explication.startsWith("Contrat Prévention", ignoreCase = true)) return "Prévention" to VertEnergie
     val plusKg = Regex("""\+([0-9]+(?:[.,][0-9]+)?)\s*kg""").find(explication)
@@ -129,9 +132,10 @@ private fun JourSemaine(initiale: String, fait: Boolean, aujourdhui: Boolean, fu
                     )
                 }
                 futur -> {
+                    val palette = MonCoachPalette
                     Canvas(Modifier.size(38.dp)) {
                         drawCircle(
-                            color = TexteTertiaire,
+                            color = palette.texteTertiaire,
                             style = Stroke(width = 1.6.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(7f, 7f), 0f))
                         )
                     }

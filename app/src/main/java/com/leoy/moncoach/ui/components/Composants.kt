@@ -284,6 +284,7 @@ fun AnneauProgression(
     couleur: Color = VertEnergie,
     contenu: @Composable BoxScope.() -> Unit
 ) {
+    val palette = MonCoachPalette
     Box(modifier.size(taille), contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(taille)) {
             val trait = epaisseur.toPx()
@@ -291,7 +292,7 @@ fun AnneauProgression(
             val coin = Offset((size.width - diametre) / 2f, (size.height - diametre) / 2f)
             val dim = Size(diametre, diametre)
             drawArc(
-                color = Separateur, startAngle = -90f, sweepAngle = 360f,
+                color = palette.separateur, startAngle = -90f, sweepAngle = 360f,
                 useCenter = false, topLeft = coin, size = dim,
                 style = Stroke(width = trait, cap = StrokeCap.Round)
             )

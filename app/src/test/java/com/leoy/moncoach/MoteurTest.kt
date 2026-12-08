@@ -262,4 +262,23 @@ class MoteurTest {
         val histPause = listOf(SeanceFaite(ilYa25j, "Test", 1800, listOf(SerieFaite(squat.id, 10, 60.0))))
         assertTrue(Moteur.ruptureDeRythme(histPause))
     }
+
+    @Test
+    fun memoirePostDechargeSemaine5RepartSurPicEtBrasPoidsDuCorps() {
+        val jourMs = 86_400_000L
+        val debutCycle = 1_700_000_000_000L
+        val pCycle = profil().copy(debutCycleMillis = debutCycle)
+        // Semaine 3 (jour 15..20) : pic à 60 kg ; Semaine 4 (jour 22) : décharge à 55 kg
+        val sSem3 = SeanceFaite(debutCycle + 15 * jourMs, "Legs", 1800, listOf(SerieFaite(squat.id, 10, 60.0)))
+        val sSem4 = SeanceFaite(debutCycle + 22 * jourMs, "Legs", 1800, listOf(SerieFaite(squat.id, 10, 55.0)))
+        // Semaine 5 (jour 29, à moins de 7j de sSem4 pour éviter ruptureDeRythme) : reprend sur 60 kg
+        val cibleSem5 = Moteur.cible(squat, pCycle, listOf(sSem4, sSem3), maintenantMillis = debutCycle + 28 * jourMs)
+        assertEquals(60.0, cibleSem5.chargeKg!!, 0.001)
+        assertTrue(cibleSem5.explication.contains("reprise"))
+
+        // Programme sans matériel remplit bien le créneau BRAS avec "dips"
+        val pCorps = Profil(Objectif.MASSE, Niveau.INTERMEDIAIRE, Equipement.CORPS, joursParSemaine = 2)
+        val progCorps = Programme.generer(pCorps)
+        assertTrue(progCorps.flatMap { it.exercices }.any { it.exerciceId == "dips" })
+    }
 }

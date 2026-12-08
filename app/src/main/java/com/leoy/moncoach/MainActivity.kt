@@ -36,6 +36,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +64,7 @@ import com.leoy.moncoach.data.Store
 import com.leoy.moncoach.data.Tribu
 import com.leoy.moncoach.ui.AccentAplat
 import com.leoy.moncoach.ui.AvatarProfil
+import com.leoy.moncoach.ui.CoachVocal
 import com.leoy.moncoach.ui.EcranAccueil
 import com.leoy.moncoach.ui.EcranChoisirSeance
 import com.leoy.moncoach.ui.EcranCoach
@@ -103,6 +106,13 @@ class MainActivity : ComponentActivity() {
                 val groupe = ui.seanceGroupe
                 val haptiqueGroupe = LocalHapticFeedback.current
                 val membresPrets = remember(groupe) { mutableStateMapOf<String, Boolean>() }
+                val contextApp = LocalContext.current
+                val vocalPartage = remember(ui.coachVocal) {
+                    if (ui.coachVocal) CoachVocal(contextApp) else null
+                }
+                DisposableEffect(vocalPartage) {
+                    onDispose { vocalPartage?.fermer() }
+                }
 
                 // v7.1 / v8.1 : Minuteurs de repos en arrière-plan + alerte haptique & badge « Prêt ! » en Duo/Trio
                 LaunchedEffect(groupe) {
@@ -322,6 +332,7 @@ class MainActivity : ComponentActivity() {
                                                         }) else null,
                                                         couronneTribu = couronneTribuActuelle,
                                                         estDernierParticipant = estDernierGroupe,
+                                                        vocalPartage = vocalPartage,
                                                         duoBanner = {
                                                             Column(
                                                                 Modifier.fillMaxWidth()
@@ -467,7 +478,8 @@ class MainActivity : ComponentActivity() {
                                                             coachVocalActif = ui.coachVocal,
                                                             onBasculerCoachVocal = { vm.basculerCoachVocal() },
                                                             couronneTribu = couronneSolo,
-                                                            estDernierParticipant = true
+                                                            estDernierParticipant = true,
+                                                            vocalPartage = vocalPartage
                                                         )
                                                     }
                                                 }

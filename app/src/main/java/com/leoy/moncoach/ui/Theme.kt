@@ -68,13 +68,11 @@ import com.leoy.moncoach.data.Groupe
  *  - Inter 400/500/600 (texte courant).
  *  - Chiffres TABULAIRES (« tnum ») pour minuteurs, poids, reps.
  *
- * Les couleurs historiques (Fond, Surface, TexteDoux…) sont devenues
- * des PROPRIÉTÉS CALCULÉES selon le thème actif : en mode clair, les
- * cartes maison ne restent plus codées en dur en sombre (reste v4.0
- * corrigé en v4.1). Le drapeau [themeSombreActuel] est positionné par
- * [MonCoachTheme] avant la composition du contenu.
+ * Les couleurs historiques (Fond, Surface, TexteDoux…) sont des
+ * PROPRIÉTÉS `@Composable @ReadOnlyComposable` adossées à
+ * [LocalPaletteMonCoach] : aucun état mutable global ne survit hors
+ * du graphe Compose.
  */
-internal var themeSombreActuel: Boolean = true
 
 data class PaletteMonCoach(
     val sombre: Boolean,
@@ -140,41 +138,44 @@ val MonCoachPalette: PaletteMonCoach
     @ReadOnlyComposable
     get() = LocalPaletteMonCoach.current
 
-private fun selonTheme(sombre: Color, clair: Color): Color = if (themeSombreActuel) sombre else clair
-
-val Fond: Color get() = selonTheme(Color(0xFF0A0E12), Color(0xFFF4F6F8))
-val Surface: Color get() = selonTheme(Color(0xFF121920), Color(0xFFFFFFFF))
-val Surface2: Color get() = selonTheme(Color(0xFF1B232E), Color(0xFFE9EEF3))
+val Fond: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.fond
+val Surface: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.surface
+val Surface2: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.surface2
 /** Bordure fine 1 dp des cartes. */
-val BordureFine: Color get() = selonTheme(Color(0xFF1F2A36), Color(0xFFD8E0E8))
+val BordureFine: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.bordureFine
 /** Séparateur plus marqué. */
-val Separateur: Color get() = selonTheme(Color(0xFF2C3947), Color(0xFFC3CEDA))
+val Separateur: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.separateur
 
-val VertEnergie: Color get() = selonTheme(Color(0xFFA3E635), Color(0xFF4D7C0F))
-val Emeraude: Color get() = selonTheme(Color(0xFF34D399), Color(0xFF0E7A5F))
-val OrangeAccent: Color get() = selonTheme(Color(0xFFFB923C), Color(0xFFC2510A))
-val OrangeVif: Color get() = selonTheme(Color(0xFFF97316), Color(0xFFC2510A))
-val TextePrincipal: Color get() = selonTheme(Color(0xFFF1F5F9), Color(0xFF10161D))
-val TexteDoux: Color get() = selonTheme(Color(0xFF9AA7B8), Color(0xFF44586C))
-val TexteTertiaire: Color get() = selonTheme(Color(0xFF8B98A9), Color(0xFF55697E))
+val VertEnergie: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.vertEnergie
+val Emeraude: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.emeraude
+val OrangeAccent: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.orangeAccent
+val OrangeVif: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.orangeVif
+val TextePrincipal: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.textePrincipal
+val TexteDoux: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.texteDoux
+val TexteTertiaire: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.texteTertiaire
 /** Texte posé sur l'accent citron (toujours sombre, l'aplat reste citron dans les deux thèmes). */
 val TexteSurAccent: Color = Color(0xFF0F1A05)
 /** Aplat accent, identique dans les deux thèmes (boutons, disques, anneaux). */
 val AccentAplat: Color = Color(0xFFA3E635)
-val BleuInfo: Color get() = selonTheme(Color(0xFF38BDF8), Color(0xFF0369A1))
-val VioletAccent: Color get() = selonTheme(Color(0xFFA78BFA), Color(0xFF6D4FC2))
-val RoseAccent: Color get() = selonTheme(Color(0xFFFB7185), Color(0xFFC2274B))
+val BleuInfo: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.bleuInfo
+val VioletAccent: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.violetAccent
+val RoseAccent: Color @Composable @ReadOnlyComposable get() = LocalPaletteMonCoach.current.roseAccent
 
 /** Couleur par groupe musculaire — réservée aux puces et aux graphiques. */
-fun couleurGroupe(g: Groupe): Color = when (g) {
-    Groupe.PECTORAUX -> BleuInfo
-    Groupe.DOS -> VioletAccent
-    Groupe.JAMBES -> VertEnergie
-    Groupe.EPAULES -> OrangeAccent
-    Groupe.BRAS -> RoseAccent
-    Groupe.ABDOS -> Emeraude
-    Groupe.CARDIO -> BleuInfo
-    Groupe.MOBILITE -> BleuInfo
+@Composable
+@ReadOnlyComposable
+fun couleurGroupe(g: Groupe): Color {
+    val p = LocalPaletteMonCoach.current
+    return when (g) {
+        Groupe.PECTORAUX -> p.bleuInfo
+        Groupe.DOS -> p.violetAccent
+        Groupe.JAMBES -> p.vertEnergie
+        Groupe.EPAULES -> p.orangeAccent
+        Groupe.BRAS -> p.roseAccent
+        Groupe.ABDOS -> p.emeraude
+        Groupe.CARDIO -> p.bleuInfo
+        Groupe.MOBILITE -> p.bleuInfo
+    }
 }
 
 /** Espacements sur une grille de 4 dp. */
@@ -284,7 +285,6 @@ fun MonCoachTheme(
         ModeTheme.SOMBRE -> true
         ModeTheme.CLAIR -> false
     }
-    themeSombreActuel = sombre
     val palette = if (sombre) PaletteSombre else PaletteClaire
     val view = LocalView.current
     if (!view.isInEditMode) {
