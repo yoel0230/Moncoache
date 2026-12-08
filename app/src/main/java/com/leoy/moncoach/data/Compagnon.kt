@@ -96,8 +96,8 @@ object Compagnons {
             StadeInfo(0, "Œuf Énergétique", PALIERS[0], "comp_oeuf_energie.jpg", 0, "Des perles nacrées flottent autour de cet œuf prêt à éclore."),
             StadeInfo(1, "Gouttelys", PALIERS[1], "comp_aqualys_1.jpg", 0, "Petit dragon-axolotl lumineux, doux et complice des entraînements en famille."),
             StadeInfo(2, "Ondinor", PALIERS[2], "comp_aqualys_1.jpg", 1, "Ses branchies irisées tracent des ondes calmes à chaque semaine complète.", varianteVisuelle = true),
-            StadeInfo(3, "Dracozen", PALIERS[3], "comp_aqualys_5.jpg", 1, "Prend son envol aquatique entre maîtrise, souffle et reflets lagon.", varianteVisuelle = true),
-            StadeInfo(4, "Léviathan Doux", PALIERS[4], "comp_aqualys_5.jpg", 2, "Équilibre parfait entre effort intense et récupération sereine.", varianteVisuelle = true),
+            StadeInfo(3, "Dracozen", PALIERS[3], "comp_aqualys_3.jpg", 0, "Prend son envol aquatique entre maîtrise, souffle et reflets lagon."),
+            StadeInfo(4, "Léviathan Doux", PALIERS[4], "comp_aqualys_3.jpg", 2, "Équilibre parfait entre effort intense et récupération sereine.", varianteVisuelle = true),
             StadeInfo(5, "Dragon Céleste", PALIERS[5], "comp_aqualys_5.jpg", 1, "Dragon serpentin légendaire ceint d'un anneau d'eau cristalline.")
         )
     )

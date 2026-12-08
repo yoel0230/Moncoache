@@ -3,6 +3,7 @@ package com.leoy.moncoach.ui
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.LruCache
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -36,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -70,28 +72,84 @@ import com.leoy.moncoach.data.EtatCompagnon
 import com.leoy.moncoach.data.HumeurCompagnon
 import com.leoy.moncoach.data.Profil
 import com.leoy.moncoach.data.StadeInfo
-import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.cos
 import kotlin.math.sin
 
 object CompagnonAssets {
-    private val cache = ConcurrentHashMap<String, ImageBitmap>()
+    private val cache = object : LruCache<String, ImageBitmap>(16 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ImageBitmap): Int =
+            (value.width * value.height * 4).coerceAtLeast(1)
+    }
 
-    fun chargerBitmap(context: Context, assetNom: String): Bitmap? = try {
-        context.assets.open("compagnons/$assetNom").use { stream ->
-            BitmapFactory.decodeStream(stream)
+    private fun bucketPx(tailleMaxPx: Int): Int = when {
+        tailleMaxPx <= 0 -> 0
+        tailleMaxPx <= 128 -> 128
+        tailleMaxPx <= 256 -> 256
+        else -> 512
+    }
+
+    private fun cleCache(assetNom: String, tailleMaxPx: Int): String =
+        "$assetNom|${bucketPx(tailleMaxPx)}"
+
+    fun chargerBitmap(context: Context, assetNom: String, tailleMaxPx: Int = 0): Bitmap? = try {
+        val cible = bucketPx(tailleMaxPx)
+        if (cible > 0) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.assets.open("compagnons/$assetNom").use { stream ->
+                BitmapFactory.decodeStream(stream, null, bounds)
+            }
+            var inSample = 1
+            if (bounds.outWidth > cible && bounds.outHeight > cible) {
+                val halfW = bounds.outWidth / 2
+                val halfH = bounds.outHeight / 2
+                while ((halfW / inSample) >= cible && (halfH / inSample) >= cible) {
+                    inSample *= 2
+                }
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = inSample }
+            context.assets.open("compagnons/$assetNom").use { stream ->
+                BitmapFactory.decodeStream(stream, null, opts)
+            }
+        } else {
+            context.assets.open("compagnons/$assetNom").use { stream ->
+                BitmapFactory.decodeStream(stream)
+            }
         }
     } catch (_: Exception) {
         null
     }
 
-    fun chargerImageBitmap(context: Context, assetNom: String): ImageBitmap? {
-        cache[assetNom]?.let { return it }
-        val bmp = chargerBitmap(context, assetNom) ?: return null
+    fun obtenirEnCache(assetNom: String, tailleMaxPx: Int = 0): ImageBitmap? =
+        cache.get(cleCache(assetNom, tailleMaxPx))
+
+    fun chargerImageBitmap(context: Context, assetNom: String, tailleMaxPx: Int = 0): ImageBitmap? {
+        val cle = cleCache(assetNom, tailleMaxPx)
+        cache.get(cle)?.let { return it }
+        val bmp = chargerBitmap(context, assetNom, tailleMaxPx) ?: return null
         val img = bmp.asImageBitmap()
-        cache[assetNom] = img
+        cache.put(cle, img)
         return img
     }
+}
+
+@Composable
+private fun rememberCompagnonImage(assetNom: String, tailleDp: Dp): ImageBitmap? {
+    val context = LocalContext.current
+    val taillePx = with(LocalDensity.current) { tailleDp.roundToPx() }
+    val state = produceState<ImageBitmap?>(
+        initialValue = CompagnonAssets.obtenirEnCache(assetNom, taillePx),
+        assetNom,
+        taillePx
+    ) {
+        if (value == null) {
+            value = withContext(Dispatchers.IO) {
+                CompagnonAssets.chargerImageBitmap(context, assetNom, taillePx)
+            }
+        }
+    }
+    return state.value
 }
 
 private val MATRICE_REPOS = ColorMatrix().apply { setToSaturation(0.42f) }
@@ -119,10 +177,7 @@ fun PortraitCompagnon(
     animer: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val img = remember(etat.stade.assetNom) {
-        CompagnonAssets.chargerImageBitmap(context, etat.stade.assetNom)
-    }
+    val img = rememberCompagnonImage(etat.stade.assetNom, taille)
     val couleurEspece = Color(etat.espece.couleurHex)
 
     val phaseFlottement: Float
@@ -525,7 +580,6 @@ fun SelecteurEspeceCompagnon(
     modeSobre: Boolean,
     onModeSobreChange: ((Boolean) -> Unit)? = null
 ) {
-    val context = LocalContext.current
     val palette = MonCoachPalette
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Choisis ton Gardien Évolutif", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textePrincipal)
@@ -539,9 +593,7 @@ fun SelecteurEspeceCompagnon(
                 paire.forEach { espece ->
                     val sel = espece == selection
                     val col = couleurEspeceLisible(espece, palette.sombre)
-                    val img = remember(espece.assetApercu) {
-                        CompagnonAssets.chargerImageBitmap(context, espece.assetApercu)
-                    }
+                    val img = rememberCompagnonImage(espece.assetApercu, 68.dp)
                     Column(
                         modifier = Modifier
                             .weight(1f)
