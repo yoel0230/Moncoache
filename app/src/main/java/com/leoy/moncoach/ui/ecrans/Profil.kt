@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,6 +35,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leoy.moncoach.data.Autocollant
@@ -82,7 +86,11 @@ fun EcranProfil(
     onExporterJson: () -> String = { "" },
     onImporterJson: (String) -> Result<Int> = { Result.success(0) },
     modeTheme: ModeTheme = ModeTheme.SYSTEME,
-    onModeThemeChange: (ModeTheme) -> Unit = {}
+    onModeThemeChange: (ModeTheme) -> Unit = {},
+    aMotDePasseParental: Boolean = false,
+    onDefinirMotDePasseParental: (nouveau: String, ancien: String?) -> Boolean = { _, _ -> false },
+    onSupprimerMotDePasseParental: (ancien: String) -> Boolean = { false },
+    onEffacerHistoriqueProtege: (motDePasse: String?) -> Boolean = { onEffacerHistorique(); true }
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -99,6 +107,10 @@ fun EcranProfil(
     var montreSecuriteAge by remember { mutableStateOf(false) }
     var statutSauvegarde by remember { mutableStateOf<String?>(null) }
     var importEnAttente by remember { mutableStateOf<Pair<String, SauvegardeJson.ApercuSauvegarde>?>(null) }
+    var dialogueMdpMode by remember { mutableStateOf<String?>(null) }
+    var mdpEffacement by remember { mutableStateOf("") }
+    var errEffacement by remember { mutableStateOf<String?>(null) }
+    var statutMdp by remember { mutableStateOf<String?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
@@ -166,6 +178,96 @@ fun EcranProfil(
             },
             dismissButton = {
                 TextButton(onClick = { importEnAttente = null }) { Text("Annuler") }
+            }
+        )
+    }
+
+    dialogueMdpMode?.let { modeMdp ->
+        var ancien by remember(modeMdp) { mutableStateOf("") }
+        var nouveau by remember(modeMdp) { mutableStateOf("") }
+        var confirmation by remember(modeMdp) { mutableStateOf("") }
+        var erreurMdp by remember(modeMdp) { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { dialogueMdpMode = null },
+            title = {
+                Text(
+                    when (modeMdp) {
+                        "definir" -> "Définir un mot de passe parental"
+                        "modifier" -> "Modifier le mot de passe parental"
+                        else -> "Retirer la protection parentale"
+                    }
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "Ce mot de passe protège la suppression de l'historique d'entraînement.",
+                        color = TexteDoux,
+                        fontSize = 12.5.sp
+                    )
+                    if (modeMdp == "modifier" || modeMdp == "retirer") {
+                        OutlinedTextField(
+                            value = ancien,
+                            onValueChange = { ancien = it.take(32); erreurMdp = null },
+                            label = { Text("Mot de passe actuel") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    if (modeMdp == "definir" || modeMdp == "modifier") {
+                        OutlinedTextField(
+                            value = nouveau,
+                            onValueChange = { nouveau = it.take(32); erreurMdp = null },
+                            label = { Text("Nouveau mot de passe (min. 4 caractères)") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = confirmation,
+                            onValueChange = { confirmation = it.take(32); erreurMdp = null },
+                            label = { Text("Confirmer le mot de passe") },
+                            singleLine = true,
+                            visualTransformation = PasswordVisualTransformation(),
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    erreurMdp?.let { Text(it, color = OrangeAccent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (modeMdp) {
+                        "retirer" -> {
+                            if (onSupprimerMotDePasseParental(ancien)) {
+                                dialogueMdpMode = null
+                                statutMdp = "Protection parentale retirée."
+                            } else {
+                                erreurMdp = "Mot de passe actuel incorrect."
+                            }
+                        }
+                        else -> {
+                            val propre = nouveau.trim()
+                            when {
+                                propre.length < 4 -> erreurMdp = "Minimum 4 caractères requis."
+                                nouveau != confirmation -> erreurMdp = "Les deux saisies ne correspondent pas."
+                                !onDefinirMotDePasseParental(propre, if (modeMdp == "modifier") ancien else null) ->
+                                    erreurMdp = "Mot de passe actuel incorrect."
+                                else -> {
+                                    dialogueMdpMode = null
+                                    statutMdp = "Mot de passe parental enregistré !"
+                                }
+                            }
+                        }
+                    }
+                }) { Text("Valider") }
+            },
+            dismissButton = {
+                TextButton(onClick = { dialogueMdpMode = null }) { Text("Annuler") }
             }
         )
     }
@@ -509,12 +611,49 @@ fun EcranProfil(
 
         item {
             CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Zone sensible", fontWeight = FontWeight.Bold, color = OrangeAccent, fontSize = 13.5.sp)
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Zone sensible", fontWeight = FontWeight.Bold, color = OrangeAccent, fontSize = 13.5.sp)
+                        if (aMotDePasseParental) {
+                            Pastille("Protégé par mot de passe", couleur = VertEnergie)
+                        }
+                    }
+                    if (!aMotDePasseParental) {
+                        BoutonSecondaire(
+                            texte = "Définir un mot de passe parental",
+                            onClick = { dialogueMdpMode = "definir"; statutMdp = null },
+                            modifier = Modifier.fillMaxWidth(),
+                            hauteur = 44.dp
+                        )
+                    } else {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BoutonSecondaire(
+                                texte = "Modifier le mot de passe",
+                                onClick = { dialogueMdpMode = "modifier"; statutMdp = null },
+                                modifier = Modifier.weight(1f),
+                                hauteur = 44.dp
+                            )
+                            BoutonSecondaire(
+                                texte = "Retirer",
+                                onClick = { dialogueMdpMode = "retirer"; statutMdp = null },
+                                modifier = Modifier.weight(0.65f),
+                                hauteur = 44.dp,
+                                couleurTexte = OrangeAccent
+                            )
+                        }
+                    }
+                    statutMdp?.let {
+                        Text(it, color = VertEnergie, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                    }
+
                     if (!confirmeEffacement) {
                         BoutonSecondaire(
                             texte = "Effacer l'historique de ${profil.nomAffiche()}",
-                            onClick = { confirmeEffacement = true },
+                            onClick = { confirmeEffacement = true; mdpEffacement = ""; errEffacement = null },
                             modifier = Modifier.fillMaxWidth(),
                             hauteur = 46.dp,
                             couleurTexte = OrangeAccent
@@ -525,17 +664,46 @@ fun EcranProfil(
                             color = TexteDoux,
                             fontSize = 12.5.sp
                         )
+                        if (aMotDePasseParental) {
+                            OutlinedTextField(
+                                value = mdpEffacement,
+                                onValueChange = { mdpEffacement = it.take(32); errEffacement = null },
+                                label = { Text("Mot de passe parental requis") },
+                                singleLine = true,
+                                isError = errEffacement != null,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            errEffacement?.let {
+                                Text(it, color = OrangeAccent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Text(
+                                "Astuce : définis un mot de passe parental ci-dessus pour empêcher un enfant d'effacer son historique.",
+                                color = TexteTertiaire,
+                                fontSize = 12.sp
+                            )
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             BoutonSecondaire(
                                 texte = "Confirmer",
-                                onClick = { onEffacerHistorique(); confirmeEffacement = false },
+                                onClick = {
+                                    if (onEffacerHistoriqueProtege(if (aMotDePasseParental) mdpEffacement else null)) {
+                                        confirmeEffacement = false
+                                        mdpEffacement = ""
+                                        errEffacement = null
+                                    } else {
+                                        errEffacement = "Mot de passe incorrect."
+                                    }
+                                },
                                 modifier = Modifier.weight(1f),
                                 hauteur = 46.dp,
                                 couleurTexte = OrangeAccent
                             )
                             BoutonSecondaire(
                                 texte = "Annuler",
-                                onClick = { confirmeEffacement = false },
+                                onClick = { confirmeEffacement = false; mdpEffacement = ""; errEffacement = null },
                                 modifier = Modifier.weight(1f),
                                 hauteur = 46.dp
                             )

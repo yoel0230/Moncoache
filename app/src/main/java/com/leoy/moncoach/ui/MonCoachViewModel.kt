@@ -48,6 +48,7 @@ data class EtatUiMonCoach(
     val checkInJour: CheckInJour = CheckInJour(),
     val coachVocal: Boolean = false,
     val modeTheme: ModeTheme = ModeTheme.SYSTEME,
+    val aMotDePasseParental: Boolean = false,
     val enCours: SeanceEnCours? = null,
     val seance: EtatSeance? = null,
     val seanceGroupe: EtatSeanceGroupe? = null,
@@ -93,6 +94,7 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             modeJour = modeJour,
             coachVocal = store.coachVocalActif(),
             modeTheme = store.modeTheme(),
+            aMotDePasseParental = store.aMotDePasseParental(),
             enCours = enCours
         )
     }
@@ -381,6 +383,24 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                 sanctuaireToken = it.sanctuaireToken + 1
             )
         }
+    }
+
+    fun effacerHistoriqueProtege(motDePasse: String?): Boolean {
+        if (!store.verifierMotDePasseParental(motDePasse.orEmpty())) return false
+        effacerHistorique()
+        return true
+    }
+
+    fun definirMotDePasseParental(nouveau: String, ancien: String? = null): Boolean {
+        val ok = store.definirMotDePasseParental(nouveau, ancien)
+        if (ok) _ui.update { it.copy(aMotDePasseParental = store.aMotDePasseParental()) }
+        return ok
+    }
+
+    fun supprimerMotDePasseParental(ancien: String): Boolean {
+        val ok = store.supprimerMotDePasseParental(ancien)
+        if (ok) _ui.update { it.copy(aMotDePasseParental = store.aMotDePasseParental()) }
+        return ok
     }
 
     fun effacerHistorique() {

@@ -342,4 +342,34 @@ class MonCoachV8Test {
         groupe.basculerSuivant()
         assertEquals(42, groupe.etatCourant.chronoExoSec)
     }
+
+    @Test
+    fun motDePasseParentalProtegeEtNeStockeJamaisEnClair() {
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        assertFalse(r.aMotDePasseParental())
+        assertTrue(r.verifierMotDePasseParental(""))
+
+        assertFalse(r.definirMotDePasseParental("123"))
+        assertTrue(r.definirMotDePasseParental("4321"))
+        assertTrue(r.aMotDePasseParental())
+
+        val stocke = e.lire(RegistreProfils.CLE_MDP_PARENTAL)
+        assertNotNull(stocke)
+        assertFalse(stocke == "4321")
+        assertEquals(64, stocke!!.length)
+
+        assertTrue(r.verifierMotDePasseParental("4321"))
+        assertFalse(r.verifierMotDePasseParental("0000"))
+
+        assertFalse(r.definirMotDePasseParental("9876", ancien = "0000"))
+        assertTrue(r.definirMotDePasseParental("9876", ancien = "4321"))
+        assertTrue(r.verifierMotDePasseParental("9876"))
+        assertFalse(r.verifierMotDePasseParental("4321"))
+
+        assertFalse(r.supprimerMotDePasseParental("0000"))
+        assertTrue(r.aMotDePasseParental())
+        assertTrue(r.supprimerMotDePasseParental("9876"))
+        assertFalse(r.aMotDePasseParental())
+    }
 }

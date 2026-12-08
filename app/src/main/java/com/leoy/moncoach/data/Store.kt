@@ -3,6 +3,7 @@ package com.leoy.moncoach.data
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -44,6 +45,7 @@ class RegistreProfils(private val e: Entrepot) {
         fun clePesees(id: String) = "v3_poids_$id"
         const val CLE_VOCAL = "v6_vocal"
         const val CLE_THEME = "v8_theme"
+        const val CLE_MDP_PARENTAL = "v8_mdp_parental"
         // v7.0 : routines favorites, contrat de prévention 1-tap et bonus coopératifs Duo.
         fun cleRoutines(id: String) = "v7_routines_$id"
         fun clePrevention(id: String) = "v7_prev_$id"
@@ -325,6 +327,41 @@ class RegistreProfils(private val e: Entrepot) {
 
     fun definirModeTheme(mode: ModeTheme) { e.ecrire(CLE_THEME, mode.name) }
 
+    // ---- v8.1.0 : Protection parentale par mot de passe haché (SHA-256) ----
+    private fun hashMotDePasse(brut: String): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(("moncoach-parental-v8:${brut.trim()}").toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    fun aMotDePasseParental(): Boolean = !e.lire(CLE_MDP_PARENTAL).isNullOrBlank()
+
+    fun verifierMotDePasseParental(saisie: String): Boolean {
+        val stocke = e.lire(CLE_MDP_PARENTAL)?.takeIf { it.isNotBlank() } ?: return true
+        val candidat = hashMotDePasse(saisie)
+        return MessageDigest.isEqual(
+            stocke.toByteArray(Charsets.UTF_8),
+            candidat.toByteArray(Charsets.UTF_8)
+        )
+    }
+
+    fun definirMotDePasseParental(nouveau: String, ancien: String? = null): Boolean {
+        val propre = nouveau.trim()
+        if (propre.length < 4) return false
+        if (aMotDePasseParental() && (ancien == null || !verifierMotDePasseParental(ancien))) {
+            return false
+        }
+        e.ecrire(CLE_MDP_PARENTAL, hashMotDePasse(propre))
+        return true
+    }
+
+    fun supprimerMotDePasseParental(ancien: String): Boolean {
+        if (!aMotDePasseParental()) return true
+        if (!verifierMotDePasseParental(ancien)) return false
+        e.supprimer(CLE_MDP_PARENTAL)
+        return true
+    }
+
     // ---- v7.0 : Routines favorites, Contrat Prévention & Bonus Coopératif Duo ----
     fun routinesFavorites(id: String): List<RoutineFavorite> {
         val brut = e.lire(cleRoutines(id)) ?: return emptyList()
@@ -501,6 +538,11 @@ class Store(context: Context) {
     fun definirCoachVocal(actif: Boolean) = registre.definirCoachVocal(actif)
     fun modeTheme(): ModeTheme = registre.modeTheme()
     fun definirModeTheme(mode: ModeTheme) = registre.definirModeTheme(mode)
+    fun aMotDePasseParental(): Boolean = registre.aMotDePasseParental()
+    fun verifierMotDePasseParental(saisie: String): Boolean = registre.verifierMotDePasseParental(saisie)
+    fun definirMotDePasseParental(nouveau: String, ancien: String? = null): Boolean =
+        registre.definirMotDePasseParental(nouveau, ancien)
+    fun supprimerMotDePasseParental(ancien: String): Boolean = registre.supprimerMotDePasseParental(ancien)
     fun chargerRoutinesFavorites(id: String): List<RoutineFavorite> = registre.routinesFavorites(id)
     fun ajouterRoutineFavorite(id: String, nom: String, exerciceIds: List<String>): RoutineFavorite =
         registre.ajouterRoutineFavorite(id, nom, exerciceIds)

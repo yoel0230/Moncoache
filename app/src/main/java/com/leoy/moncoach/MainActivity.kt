@@ -521,7 +521,17 @@ class MainActivity : ComponentActivity() {
                                                 onExporterJson = { vm.exporterJson() },
                                                 onImporterJson = { vm.importerJson(it) },
                                                 modeTheme = ui.modeTheme,
-                                                onModeThemeChange = { vm.definirModeTheme(it) }
+                                                onModeThemeChange = { vm.definirModeTheme(it) },
+                                                aMotDePasseParental = ui.aMotDePasseParental,
+                                                onDefinirMotDePasseParental = { nouveau, ancien ->
+                                                    vm.definirMotDePasseParental(nouveau, ancien)
+                                                },
+                                                onSupprimerMotDePasseParental = { ancien ->
+                                                    vm.supprimerMotDePasseParental(ancien)
+                                                },
+                                                onEffacerHistoriqueProtege = { mdp ->
+                                                    vm.effacerHistoriqueProtege(mdp)
+                                                }
                                             )
                                         }
                                     }
