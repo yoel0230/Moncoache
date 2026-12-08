@@ -46,6 +46,12 @@ class RegistreProfils(private val e: Entrepot) {
         const val CLE_VOCAL = "v6_vocal"
         const val CLE_THEME = "v8_theme"
         const val CLE_MDP_PARENTAL = "v8_mdp_parental"
+        // v8.2 : récompenses enfants isolées (aucune modification du format v3_hist_*)
+        const val CLE_COUPONS_FAMILLE = "v82_coupons"
+        fun cleCouponsUtilises(id: String) = "v82_coupons_used_$id"
+        fun cleEtoilesBonus(id: String) = "v82_bonus_etoiles_$id"
+        fun cleDernierDefiJour(id: String) = "v82_defi_jour_$id"
+        fun cleAccessoire(id: String) = "v82_accessoire_$id"
         // v7.0 : routines favorites, contrat de prévention 1-tap et bonus coopératifs Duo.
         fun cleRoutines(id: String) = "v7_routines_$id"
         fun clePrevention(id: String) = "v7_prev_$id"
@@ -171,6 +177,10 @@ class RegistreProfils(private val e: Entrepot) {
         e.supprimer(clePesees(id))
         e.supprimer(cleRoutines(id))
         e.supprimer(clePrevention(id))
+        e.supprimer(cleCouponsUtilises(id))
+        e.supprimer(cleEtoilesBonus(id))
+        e.supprimer(cleDernierDefiJour(id))
+        e.supprimer(cleAccessoire(id))
         if (etaitActif || idActif() == null) definirActif(restants.first().id)
         return true
     }
@@ -432,6 +442,110 @@ class RegistreProfils(private val e: Entrepot) {
         else e.ecrire(CLE_BONUS_DUO, timestamps.take(40).joinToString(","))
     }
 
+    fun bonusCoopTotal(): Int = bonusCoopTimestamps().size
+
+    // ---- v8.2 : Coupons Famille, Étoiles Bonus, Défi Surprise & Accessoires Gardien ----
+    fun couponsFamille(): List<CouponFamille> {
+        val brut = e.lire(CLE_COUPONS_FAMILLE) ?: return CouponsFamille.DEFAUT
+        if (brut == "EMPTY") return emptyList()
+        return brut.lines().filter { it.isNotBlank() }.mapNotNull { ligne ->
+            try {
+                val c = ligne.split("|")
+                val cout = c[2].toIntOrNull()?.coerceIn(1, 50) ?: return@mapNotNull null
+                CouponFamille(c[0], unesc(c[1]), cout)
+            } catch (_: Exception) { null }
+        }
+    }
+
+    fun sauverCouponsFamille(liste: List<CouponFamille>) {
+        if (liste.isEmpty()) {
+            e.ecrire(CLE_COUPONS_FAMILLE, "EMPTY")
+        } else {
+            e.ecrire(
+                CLE_COUPONS_FAMILLE,
+                liste.joinToString("\n") { "${esc(it.id)}|${esc(it.titre)}|${it.coutEtoiles.coerceIn(1, 50)}" }
+            )
+        }
+    }
+
+    fun ajouterCouponFamille(titre: String, cout: Int): CouponFamille {
+        val existants = couponsFamille().toMutableList()
+        var n = 1
+        while (existants.any { it.id == "c-$n" }) n++
+        val nouveau = CouponFamille("c-$n", titre.trim().ifBlank { "Récompense $n" }, cout.coerceIn(1, 50))
+        existants.add(nouveau)
+        sauverCouponsFamille(existants.take(15))
+        return nouveau
+    }
+
+    fun supprimerCouponFamille(couponId: String) {
+        sauverCouponsFamille(couponsFamille().filterNot { it.id == couponId })
+    }
+
+    fun couponsUtilises(id: String): List<CouponUtilise> {
+        val brut = e.lire(cleCouponsUtilises(id)) ?: return emptyList()
+        return brut.lines().filter { it.isNotBlank() }.mapNotNull { ligne ->
+            try {
+                val c = ligne.split("|")
+                CouponUtilise(c[0].toLong(), unesc(c[1]), unesc(c[2]), c[3].toInt())
+            } catch (_: Exception) { null }
+        }.sortedByDescending { it.dateMillis }
+    }
+
+    fun sauverCouponsUtilises(id: String, liste: List<CouponUtilise>) {
+        if (liste.isEmpty()) {
+            e.supprimer(cleCouponsUtilises(id))
+        } else {
+            e.ecrire(
+                cleCouponsUtilises(id),
+                liste.sortedByDescending { it.dateMillis }.joinToString("\n") {
+                    "${it.dateMillis}|${esc(it.couponId)}|${esc(it.titre)}|${it.coutEtoiles}"
+                }
+            )
+        }
+    }
+
+    fun encaisserCoupon(id: String, coupon: CouponFamille, maintenantMillis: Long = System.currentTimeMillis()): Boolean {
+        val hist = historique(id)
+        val bonus = etoilesBonus(id)
+        val utilises = couponsUtilises(id)
+        val dispo = CouponsFamille.etoilesDisponibles(hist, bonus, utilises)
+        if (dispo < coupon.coutEtoiles) return false
+        val entree = CouponUtilise(maintenantMillis, coupon.id, coupon.titre, coupon.coutEtoiles)
+        sauverCouponsUtilises(id, listOf(entree) + utilises)
+        return true
+    }
+
+    fun etoilesBonus(id: String): Int =
+        e.lire(cleEtoilesBonus(id))?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+
+    fun sauverEtoilesBonus(id: String, nb: Int) {
+        val v = nb.coerceAtLeast(0)
+        if (v == 0) e.supprimer(cleEtoilesBonus(id)) else e.ecrire(cleEtoilesBonus(id), v.toString())
+    }
+
+    fun defiSurpriseFaitAujourdhui(id: String, maintenantMillis: Long = System.currentTimeMillis()): Boolean {
+        val dernierJour = e.lire(cleDernierDefiJour(id))?.toLongOrNull() ?: return false
+        return dernierJour == Dates.jourEpochLocal(maintenantMillis)
+    }
+
+    fun validerDefiSurprise(id: String, maintenantMillis: Long = System.currentTimeMillis()): Boolean {
+        if (defiSurpriseFaitAujourdhui(id, maintenantMillis)) return false
+        val jour = Dates.jourEpochLocal(maintenantMillis)
+        e.ecrire(cleDernierDefiJour(id), jour.toString())
+        sauverEtoilesBonus(id, etoilesBonus(id) + 1)
+        return true
+    }
+
+    fun accessoireGardien(id: String): AccessoireGardien = e.lire(cleAccessoire(id))?.let { nom ->
+        try { AccessoireGardien.valueOf(nom) } catch (_: Exception) { null }
+    } ?: AccessoireGardien.AUCUN
+
+    fun definirAccessoireGardien(id: String, accessoire: AccessoireGardien) {
+        if (accessoire == AccessoireGardien.AUCUN) e.supprimer(cleAccessoire(id))
+        else e.ecrire(cleAccessoire(id), accessoire.name)
+    }
+
     /**
      * Migration v2 -> v3 : le profil unique hérité devient le premier profil
      * (id « profil-1 », prénom « Moi » modifiable), avec son historique rattaché.
@@ -555,6 +669,20 @@ class Store(context: Context) {
         registre.enregistrerBonusCoopDuo(maintenantMillis, points)
     fun bonusCoopSemaine(maintenantMillis: Long = System.currentTimeMillis()): Int =
         registre.bonusCoopSemaine(maintenantMillis)
+    fun bonusCoopTotal(): Int = registre.bonusCoopTotal()
+    fun couponsFamille(): List<CouponFamille> = registre.couponsFamille()
+    fun ajouterCouponFamille(titre: String, cout: Int): CouponFamille =
+        registre.ajouterCouponFamille(titre, cout)
+    fun supprimerCouponFamille(couponId: String) = registre.supprimerCouponFamille(couponId)
+    fun couponsUtilises(id: String): List<CouponUtilise> = registre.couponsUtilises(id)
+    fun encaisserCoupon(id: String, coupon: CouponFamille): Boolean =
+        registre.encaisserCoupon(id, coupon)
+    fun etoilesBonus(id: String): Int = registre.etoilesBonus(id)
+    fun defiSurpriseFaitAujourdhui(id: String): Boolean = registre.defiSurpriseFaitAujourdhui(id)
+    fun validerDefiSurprise(id: String): Boolean = registre.validerDefiSurprise(id)
+    fun accessoireGardien(id: String): AccessoireGardien = registre.accessoireGardien(id)
+    fun definirAccessoireGardien(id: String, accessoire: AccessoireGardien) =
+        registre.definirAccessoireGardien(id, accessoire)
 
     // ---- API compatible (profil actif) ----
     fun chargerProfil(): Profil? = registre.profilActif()

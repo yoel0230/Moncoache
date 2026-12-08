@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.leoy.moncoach.data.AccessoireGardien
 import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.EtatCompagnon
@@ -175,7 +177,8 @@ fun PortraitCompagnon(
     etat: EtatCompagnon,
     taille: Dp = 84.dp,
     animer: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accessoire: AccessoireGardien = AccessoireGardien.AUCUN
 ) {
     val img = rememberCompagnonImage(etat.stade.assetNom, taille)
     val couleurEspece = Color(etat.espece.couleurHex)
@@ -331,6 +334,86 @@ fun PortraitCompagnon(
                         center = Offset(px, py)
                     )
                 }
+
+                // Surcouche Accessoires débloqués (100 % vectoriel par-dessus le rendu 3D)
+                when (accessoire) {
+                    AccessoireGardien.AUCUN -> Unit
+                    AccessoireGardien.HALO_ARC_EN_CIEL -> {
+                        drawCircle(
+                            brush = Brush.sweepGradient(
+                                listOf(
+                                    Color(0xFFFB7185), Color(0xFFFACC15),
+                                    Color(0xFFA3E635), Color(0xFF38BDF8),
+                                    Color(0xFFA78BFA), Color(0xFFFB7185)
+                                ),
+                                center = Offset(cx, cy)
+                            ),
+                            radius = size.minDimension * 0.47f,
+                            style = Stroke(width = if (taille >= 120.dp) 2.8.dp.toPx() else 1.8.dp.toPx())
+                        )
+                    }
+                    AccessoireGardien.CAPE_HERO -> {
+                        val cape = Brush.verticalGradient(
+                            colors = listOf(Color(0xFFFACC15).copy(alpha = 0.55f), couleurEspece.copy(alpha = 0.08f))
+                        )
+                        drawArc(
+                            brush = cape,
+                            startAngle = 145f,
+                            sweepAngle = 250f,
+                            useCenter = false,
+                            style = Stroke(width = if (taille >= 120.dp) 4.dp.toPx() else 2.2.dp.toPx(), cap = StrokeCap.Round)
+                        )
+                    }
+                    AccessoireGardien.COURONNE_ETOILES -> {
+                        val wC = size.width * 0.34f
+                        val hC = size.height * 0.14f
+                        val topY = size.height * 0.055f
+                        val couronne = Path().apply {
+                            moveTo(cx - wC / 2f, topY + hC)
+                            lineTo(cx - wC * 0.36f, topY + hC * 0.25f)
+                            lineTo(cx - wC * 0.14f, topY + hC * 0.65f)
+                            lineTo(cx, topY)
+                            lineTo(cx + wC * 0.14f, topY + hC * 0.65f)
+                            lineTo(cx + wC * 0.36f, topY + hC * 0.25f)
+                            lineTo(cx + wC / 2f, topY + hC)
+                            close()
+                        }
+                        drawPath(couronne, color = Color(0xFFFACC15).copy(alpha = 0.92f))
+                        drawPath(couronne, color = Color(0xFFFEF08A), style = Stroke(width = 1.2.dp.toPx()))
+                    }
+                    AccessoireGardien.LUNETTES_COOL -> {
+                        val wV = size.width * 0.17f
+                        val hV = size.height * 0.10f
+                        val yV = size.height * 0.21f
+                        drawRoundRect(
+                            color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                            topLeft = Offset(cx - wV - 3f, yV),
+                            size = androidx.compose.ui.geometry.Size(wV, hV),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF0F172A).copy(alpha = 0.88f),
+                            topLeft = Offset(cx + 3f, yV),
+                            size = androidx.compose.ui.geometry.Size(wV, hV),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f)
+                        )
+                        drawLine(Color(0xFF38BDF8), Offset(cx - 3f, yV + hV * 0.4f), Offset(cx + 3f, yV + hV * 0.4f), 2.dp.toPx())
+                        drawRoundRect(
+                            color = Color(0xFF38BDF8),
+                            topLeft = Offset(cx - wV - 3f, yV),
+                            size = androidx.compose.ui.geometry.Size(wV, hV),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f),
+                            style = Stroke(width = 1.4.dp.toPx())
+                        )
+                        drawRoundRect(
+                            color = Color(0xFF38BDF8),
+                            topLeft = Offset(cx + 3f, yV),
+                            size = androidx.compose.ui.geometry.Size(wV, hV),
+                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(6f, 6f),
+                            style = Stroke(width = 1.4.dp.toPx())
+                        )
+                    }
+                }
             }
         }
 
@@ -377,7 +460,8 @@ fun CarteCompagnonHolo(
     etat: EtatCompagnon,
     profil: Profil,
     animer: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    accessoire: AccessoireGardien = AccessoireGardien.AUCUN
 ) {
     val pHolo = PaletteSombre
     val couleurEspece = couleurEspeceLisible(etat.espece, sombre = true)
@@ -474,7 +558,8 @@ fun CarteCompagnonHolo(
             PortraitCompagnon(
                 etat = etat,
                 taille = 148.dp,
-                animer = animer
+                animer = animer,
+                accessoire = accessoire
             )
 
             // Identité & XP

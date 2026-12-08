@@ -1,14 +1,21 @@
 package com.leoy.moncoach
 
+import com.leoy.moncoach.data.AccessoireGardien
+import com.leoy.moncoach.data.AccessoiresGardien
 import com.leoy.moncoach.data.AffiniteCompagnon
+import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Besoin
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.BossTribu
 import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.CouponsFamille
+import com.leoy.moncoach.data.DefisSurprises
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.Entrepot
 import com.leoy.moncoach.data.Equipement
 import com.leoy.moncoach.data.EspeceCompagnon
+import com.leoy.moncoach.data.Gamification
 import com.leoy.moncoach.data.HumeurCompagnon
 import com.leoy.moncoach.data.Mentor
 import com.leoy.moncoach.data.ModeTheme
@@ -21,6 +28,7 @@ import com.leoy.moncoach.data.SauvegardeJson
 import com.leoy.moncoach.data.SeanceFaite
 import com.leoy.moncoach.data.SerieFaite
 import com.leoy.moncoach.data.Stats
+import com.leoy.moncoach.data.TropheesSpeciaux
 import com.leoy.moncoach.ui.CarteSouvenirBitmap
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -371,5 +379,116 @@ class MonCoachV8Test {
         assertTrue(r.aMotDePasseParental())
         assertTrue(r.supprimerMotDePasseParental("9876"))
         assertFalse(r.aMotDePasseParental())
+    }
+
+    @Test
+    fun recompensesNeBrisentJamaisHistoriqueEtRetrocompatJson() {
+        val e = FauxEntrepot()
+        val r = RegistreProfils(e)
+        val kid = r.sauverProfil(profilJunior(EspeceCompagnon.AQUALYS))
+        val maintenant = lundiBaseMillis(6, 2)
+        // Enregistre 5 séances historiques
+        for (i in 0 until 5) {
+            r.ajouterSeance(
+                kid.id,
+                SeanceFaite(
+                    maintenant - i * 86_400_000L,
+                    "Séance $i",
+                    1200,
+                    listOf(SerieFaite("pompes", 10, 0.0))
+                )
+            )
+        }
+        val histAvant = r.historique(kid.id)
+        assertEquals(5, histAvant.size)
+
+        // Défi surprise (+1 étoile bonus, refusé une 2e fois le même jour)
+        assertTrue(r.validerDefiSurprise(kid.id, maintenant))
+        assertFalse(r.validerDefiSurprise(kid.id, maintenant + 3_600_000L))
+        assertEquals(1, r.etoilesBonus(kid.id))
+        assertEquals(6, CouponsFamille.etoilesTotales(histAvant, r.etoilesBonus(kid.id)))
+
+        // Encaisser un coupon à 4 étoiles laisse TOUTES les séances intactes !
+        val coupon = r.couponsFamille().first() // 4 étoiles
+        assertTrue(r.encaisserCoupon(kid.id, coupon, maintenant))
+        assertEquals(2, CouponsFamille.etoilesDisponibles(r.historique(kid.id), r.etoilesBonus(kid.id), r.couponsUtilises(kid.id)))
+        assertEquals(histAvant, r.historique(kid.id))
+        assertEquals(5, Gamification.etoiles(r.historique(kid.id)))
+
+        // Accessoire équipé + ajout/suppression coupon
+        r.definirAccessoireGardien(kid.id, AccessoireGardien.COURONNE_ETOILES)
+        val ajout = r.ajouterCouponFamille("Soirée pizza", 7)
+        assertEquals(4, r.couponsFamille().size)
+
+        // Export JSON puis import dans un nouveau registre -> historique + récompenses préservés
+        val json = SauvegardeJson.exporter(r)
+        val r2 = RegistreProfils(FauxEntrepot())
+        assertTrue(SauvegardeJson.importer(r2, json).isSuccess)
+        assertEquals(histAvant, r2.historique(kid.id))
+        assertEquals(1, r2.etoilesBonus(kid.id))
+        assertEquals(AccessoireGardien.COURONNE_ETOILES, r2.accessoireGardien(kid.id))
+        assertEquals(1, r2.couponsUtilises(kid.id).size)
+        assertEquals(4, r2.couponsFamille().size)
+        r2.supprimerCouponFamille(ajout.id)
+        assertEquals(3, r2.couponsFamille().size)
+    }
+
+    @Test
+    fun tropheesSpeciauxAccessoiresDefiEtBossTribu() {
+        val pJunior = profilJunior(EspeceCompagnon.VOLTIX)
+        val pAdulte = profilAdulte(EspeceCompagnon.PYROX)
+        val matin = Calendar.getInstance(TimeZone.getDefault()).apply {
+            timeInMillis = lundiBaseMillis(6, 1)
+            set(Calendar.HOUR_OF_DAY, 8)
+            set(Calendar.MINUTE, 15)
+        }.timeInMillis
+
+        val hist = (0..3).flatMap { sem ->
+            listOf(
+                SeanceFaite(lundiBaseMillis(6 - sem, 0), "Matin", 1200, listOf(SerieFaite("planche", 25, 0.0))),
+                SeanceFaite(lundiBaseMillis(6 - sem, 2), "Soir", 1200, listOf(SerieFaite("pompes-genoux", 10, 0.0)))
+            )
+        } + listOf(
+            SeanceFaite(matin, "Matinal", 1200, listOf(SerieFaite("pompes", 10, 0.0)))
+        )
+
+        val stickers = listOf("pompes", "pompes-genoux", "planche", "squat-poids-corps", "fentes-place")
+            .associateWith { id -> Autocollant(id, 1, matin) }
+        val trophees = TropheesSpeciaux.calculer(
+            profil = pJunior,
+            hist = hist,
+            autocollants = stickers,
+            etoilesBonus = 1,
+            bonusCoopTotal = 3,
+            maintenantMillis = lundiBaseMillis(6, 4)
+        )
+        assertEquals(6, trophees.size)
+        assertTrue(trophees.all { it.obtenu })
+
+        val etatComp = Compagnons.calculer(pJunior, hist, couronneTribu = true, maintenantMillis = lundiBaseMillis(6, 4))
+        val debloques = AccessoiresGardien.debloques(hist, etatComp, bonusCoopTotal = 1)
+        assertTrue(AccessoireGardien.COURONNE_ETOILES in debloques)
+        assertTrue(AccessoireGardien.LUNETTES_COOL in debloques)
+        assertTrue(AccessoireGardien.CAPE_HERO in debloques)
+        assertTrue(AccessoireGardien.HALO_ARC_EN_CIEL in debloques)
+
+        val defi = DefisSurprises.defiDuJour(pJunior.id, matin)
+        assertEquals(20, defi.dureeSec)
+
+        // Boss Tribu : 2 membres -> 120 PV. 10 séries de la semaine + 2 bonus coop = 10*10 + 30 = 130 dégâts -> vaincu !
+        val sFam = SeanceFaite(
+            lundiBaseMillis(6, 0),
+            "Tribu",
+            1800,
+            List(10) { SerieFaite("pompes", 8, 0.0) }
+        )
+        val boss = BossTribu.etatSemaine(
+            famille = listOf(pJunior to listOf(sFam), pAdulte to emptyList()),
+            bonusCoopSemaine = 2,
+            maintenantMillis = lundiBaseMillis(6, 3)
+        )
+        assertEquals(120, boss.pvMax)
+        assertEquals(0, boss.pvRestants)
+        assertTrue(boss.vaincu)
     }
 }

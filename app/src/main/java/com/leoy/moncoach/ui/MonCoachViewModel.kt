@@ -2,9 +2,13 @@ package com.leoy.moncoach.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import com.leoy.moncoach.data.AccessoireGardien
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.CouponFamille
+import com.leoy.moncoach.data.CouponUtilise
+import com.leoy.moncoach.data.CouponsFamille
 import com.leoy.moncoach.data.DefiFinisherGroupe
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.JourProgramme
@@ -42,6 +46,12 @@ data class EtatUiMonCoach(
     val routinesFavorites: List<RoutineFavorite> = emptyList(),
     val intentionPreventionId: String? = null,
     val bonusCoopSemaine: Int = 0,
+    val bonusCoopTotal: Int = 0,
+    val etoilesBonus: Int = 0,
+    val defiSurpriseFaitAujourdhui: Boolean = false,
+    val couponsFamille: List<CouponFamille> = CouponsFamille.DEFAUT,
+    val couponsUtilises: List<CouponUtilise> = emptyList(),
+    val accessoireGardien: AccessoireGardien = AccessoireGardien.AUCUN,
     val groupeFinisher: DefiFinisherGroupe? = null,
     val familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
     val modeJour: ModeSeance = ModeSeance.SALLE,
@@ -90,6 +100,12 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
             routinesFavorites = routines,
             intentionPreventionId = prevention,
             bonusCoopSemaine = store.bonusCoopSemaine(),
+            bonusCoopTotal = store.bonusCoopTotal(),
+            etoilesBonus = if (actif != null) store.etoilesBonus(actif.id) else 0,
+            defiSurpriseFaitAujourdhui = if (actif != null) store.defiSurpriseFaitAujourdhui(actif.id) else false,
+            couponsFamille = store.couponsFamille(),
+            couponsUtilises = if (actif != null) store.couponsUtilises(actif.id) else emptyList(),
+            accessoireGardien = if (actif != null) store.accessoireGardien(actif.id) else AccessoireGardien.AUCUN,
             familleHistoriques = famille,
             modeJour = modeJour,
             coachVocal = store.coachVocalActif(),
@@ -123,6 +139,12 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                 pesees = pesees,
                 routinesFavorites = routines,
                 intentionPreventionId = prevention,
+                etoilesBonus = store.etoilesBonus(p.id),
+                defiSurpriseFaitAujourdhui = store.defiSurpriseFaitAujourdhui(p.id),
+                couponsFamille = store.couponsFamille(),
+                couponsUtilises = store.couponsUtilises(p.id),
+                accessoireGardien = store.accessoireGardien(p.id),
+                bonusCoopTotal = store.bonusCoopTotal(),
                 modeJour = mode,
                 checkInJour = CheckInJour(),
                 enCours = enCours,
@@ -211,6 +233,10 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
                     pesees = nouveauActifId?.let { id -> store.chargerPesees(id) } ?: emptyList(),
                     routinesFavorites = nouveauActifId?.let { id -> store.chargerRoutinesFavorites(id) } ?: emptyList(),
                     intentionPreventionId = nouveauActifId?.let { id -> store.intentionPrevention(id) },
+                    etoilesBonus = nouveauActifId?.let { id -> store.etoilesBonus(id) } ?: 0,
+                    defiSurpriseFaitAujourdhui = nouveauActifId?.let { id -> store.defiSurpriseFaitAujourdhui(id) } ?: false,
+                    couponsUtilises = nouveauActifId?.let { id -> store.couponsUtilises(id) } ?: emptyList(),
+                    accessoireGardien = nouveauActifId?.let { id -> store.accessoireGardien(id) } ?: AccessoireGardien.AUCUN,
                     modeJour = nouveauActif?.let { a -> store.modeDuJour(a.id) ?: a.modeParDefaut() } ?: ModeSeance.SALLE,
                     checkInJour = CheckInJour(),
                     enCours = nouveauActifId?.let { id -> store.chargerEnCours(id) },
@@ -555,13 +581,58 @@ class MonCoachViewModel(private val store: Store) : ViewModel() {
         _ui.update {
             it.copy(
                 groupeFinisher = null,
-                bonusCoopSemaine = store.bonusCoopSemaine()
+                bonusCoopSemaine = store.bonusCoopSemaine(),
+                bonusCoopTotal = store.bonusCoopTotal()
             )
         }
     }
 
     fun fermerFinisherGroupe() {
         _ui.update { it.copy(groupeFinisher = null) }
+    }
+
+    fun validerDefiSurprise(): Boolean {
+        val p = _ui.value.actif ?: return false
+        val ok = store.validerDefiSurprise(p.id)
+        if (ok) {
+            _ui.update {
+                it.copy(
+                    etoilesBonus = store.etoilesBonus(p.id),
+                    defiSurpriseFaitAujourdhui = true
+                )
+            }
+        }
+        return ok
+    }
+
+    fun choisirAccessoireGardien(acc: AccessoireGardien) {
+        val p = _ui.value.actif ?: return
+        store.definirAccessoireGardien(p.id, acc)
+        _ui.update { it.copy(accessoireGardien = acc) }
+    }
+
+    fun encaisserCouponFamille(coupon: CouponFamille, motDePasse: String?): Boolean {
+        val p = _ui.value.actif ?: return false
+        if (!store.verifierMotDePasseParental(motDePasse.orEmpty())) return false
+        val ok = store.encaisserCoupon(p.id, coupon)
+        if (ok) {
+            _ui.update { it.copy(couponsUtilises = store.couponsUtilises(p.id)) }
+        }
+        return ok
+    }
+
+    fun ajouterCouponFamille(titre: String, cout: Int, motDePasse: String?): Boolean {
+        if (!store.verifierMotDePasseParental(motDePasse.orEmpty())) return false
+        store.ajouterCouponFamille(titre, cout)
+        _ui.update { it.copy(couponsFamille = store.couponsFamille()) }
+        return true
+    }
+
+    fun supprimerCouponFamille(couponId: String, motDePasse: String?): Boolean {
+        if (!store.verifierMotDePasseParental(motDePasse.orEmpty())) return false
+        store.supprimerCouponFamille(couponId)
+        _ui.update { it.copy(couponsFamille = store.couponsFamille()) }
+        return true
     }
 
     fun exporterJson(): String = SauvegardeJson.exporter(store.registre)

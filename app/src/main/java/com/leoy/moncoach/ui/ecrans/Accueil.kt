@@ -46,7 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.AccessoireGardien
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.BossTribu
 import com.leoy.moncoach.data.CheckInJour
 import com.leoy.moncoach.data.Compagnons
 import com.leoy.moncoach.data.Conseils
@@ -185,7 +187,9 @@ fun EcranAccueil(
     // v8.0 : Gardien Évolutif & Couronne Tribu
     familleHistoriques: List<Pair<Profil, List<SeanceFaite>>> = emptyList(),
     bonusCoopSemaine: Int = 0,
-    onOuvrirSanctuaire: () -> Unit = {}
+    onOuvrirSanctuaire: () -> Unit = {},
+    etoilesBonus: Int = 0,
+    accessoireGardien: AccessoireGardien = AccessoireGardien.AUCUN
 ) {
     var montreSheetBio by remember { mutableStateOf(false) }
     var montreChoixDuo by remember { mutableStateOf(false) }
@@ -277,7 +281,7 @@ fun EcranAccueil(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        PortraitCompagnon(etat = etatCompagnon, taille = 74.dp)
+                        PortraitCompagnon(etat = etatCompagnon, taille = 74.dp, accessoire = accessoireGardien)
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(
                                 Modifier.fillMaxWidth(),
@@ -727,7 +731,7 @@ fun EcranAccueil(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                         StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
                         if (profil.estJunior()) {
-                            StatCarteV2("Étoiles", "${Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
+                            StatCarteV2("Étoiles", "${Gamification.etoiles(historique) + etoilesBonus}", OrangeAccent, Modifier.weight(1f))
                             StatCarteV2("Série", "${serieProt.semainesConsecutives}\u00A0sem.", RoseAccent, Modifier.weight(1f))
                         } else {
                             StatCarteV2("Volume", fmtTonnageCompact(volumeTotal), OrangeAccent, Modifier.weight(1f))
@@ -740,6 +744,18 @@ fun EcranAccueil(
                         color = TexteDoux,
                         fontSize = 12.sp
                     )
+                    if (familleHistoriques.size >= 2) {
+                        val boss = remember(familleHistoriques, bonusCoopSemaine) {
+                            BossTribu.etatSemaine(familleHistoriques, bonusCoopSemaine)
+                        }
+                        Text(
+                            if (boss.vaincu) "Boss de la Tribu : ${boss.nom} vaincu !"
+                            else "Boss de la Tribu : ${boss.nom} · ${boss.pvRestants}/${boss.pvMax} PV",
+                            color = if (boss.vaincu) VertEnergie else OrangeAccent,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
             }
         }

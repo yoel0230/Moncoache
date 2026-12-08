@@ -36,9 +36,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.AccessoireGardien
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
 import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.DefisSurprises
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.JourProgramme
 import com.leoy.moncoach.data.Mentor
@@ -65,7 +67,10 @@ internal fun EcranBilanSeance(
     onAlerterFinEtirement: () -> Unit,
     onTerminee: (SeanceFaite) -> Unit,
     couronneTribu: Boolean = false,
-    estDernierParticipant: Boolean = true
+    estDernierParticipant: Boolean = true,
+    defiSurpriseFaitAujourdhui: Boolean = false,
+    onValiderDefiSurprise: (() -> Boolean)? = null,
+    accessoireGardien: AccessoireGardien = AccessoireGardien.AUCUN
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -91,6 +96,10 @@ internal fun EcranBilanSeance(
     var etirementRestant by remember { mutableStateOf(30) }
     var etirementsFaits by remember { mutableStateOf(emptySet<String>()) }
     var statutCarte by remember { mutableStateOf<String?>(null) }
+    val defiDuJour = remember(profil.id) { DefisSurprises.defiDuJour(profil.id) }
+    var defiEnCours by remember { mutableStateOf(false) }
+    var defiRestant by remember { mutableStateOf(defiDuJour.dureeSec) }
+    var defiValideLocal by remember(defiSurpriseFaitAujourdhui) { mutableStateOf(defiSurpriseFaitAujourdhui) }
     val evolution = remember(seancePreview, historique.size) {
         Compagnons.vientDevoluer(profil, historique, seancePreview)
     }
@@ -149,6 +158,21 @@ internal fun EcranBilanSeance(
         onAlerterFinEtirement()
         etirementsFaits = etirementsFaits + id
         etirementActifId = null
+    }
+
+    LaunchedEffect(defiEnCours) {
+        if (!defiEnCours) return@LaunchedEffect
+        defiRestant = defiDuJour.dureeSec
+        while (defiRestant > 0) {
+            delay(1000)
+            defiRestant -= 1
+        }
+        onAlerterFinEtirement()
+        defiEnCours = false
+        if (!defiValideLocal) {
+            val ok = onValiderDefiSurprise?.invoke() ?: false
+            if (ok) defiValideLocal = true
+        }
     }
 
     CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
@@ -260,7 +284,12 @@ internal fun EcranBilanSeance(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    PortraitCompagnon(etat = etatGardienApres, taille = 54.dp, animer = false)
+                    PortraitCompagnon(
+                        etat = etatGardienApres,
+                        taille = 54.dp,
+                        animer = false,
+                        accessoire = accessoireGardien
+                    )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "${etatGardienApres.stade.nom} · Stade ${etatGardienApres.stade.niveau}/5",
@@ -333,6 +362,57 @@ internal fun EcranBilanSeance(
                     }
                     statutCarte?.let {
                         Text(it, color = palette.vertEnergie, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+
+            if (onValiderDefiSurprise != null) {
+                Box(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (defiValideLocal) palette.vertEnergie.copy(alpha = 0.14f) else palette.surface2)
+                        .padding(12.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "DÉFI SURPRISE DU JOUR",
+                                color = palette.orangeAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp
+                            )
+                            Pastille(
+                                texte = if (defiValideLocal) "+1 ★ gagné !" else "+1 ★ bonus",
+                                couleur = if (defiValideLocal) palette.vertEnergie else palette.orangeAccent
+                            )
+                        }
+                        Text(defiDuJour.titre, color = palette.textePrincipal, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        Text(defiDuJour.consigne, color = palette.texteDoux, fontSize = 12.5.sp)
+                        if (!defiValideLocal) {
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BoutonSecondaire(
+                                    texte = if (defiEnCours) "${defiRestant} s…" else "Lancer ${defiDuJour.dureeSec} s",
+                                    onClick = { defiEnCours = !defiEnCours },
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 44.dp
+                                )
+                                BoutonSecondaire(
+                                    texte = "Défi réussi ✓",
+                                    onClick = {
+                                        defiEnCours = false
+                                        if (onValiderDefiSurprise.invoke()) defiValideLocal = true
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    hauteur = 44.dp,
+                                    couleurTexte = palette.vertEnergie
+                                )
+                            }
+                        }
                     }
                 }
             }

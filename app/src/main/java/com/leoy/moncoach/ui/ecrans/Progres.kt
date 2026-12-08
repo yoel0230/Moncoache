@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -54,16 +56,25 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.leoy.moncoach.data.AccessoireGardien
+import com.leoy.moncoach.data.AccessoiresGardien
 import com.leoy.moncoach.data.Anatomie
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Bibliotheque
+import com.leoy.moncoach.data.BossTribu
+import com.leoy.moncoach.data.BossTribuSemaine
 import com.leoy.moncoach.data.Compagnons
+import com.leoy.moncoach.data.CouponFamille
+import com.leoy.moncoach.data.CouponUtilise
+import com.leoy.moncoach.data.CouponsFamille
 import com.leoy.moncoach.data.Dates
+import com.leoy.moncoach.data.TropheesSpeciaux
 import com.leoy.moncoach.data.Durees
 import com.leoy.moncoach.data.EspeceCompagnon
 import com.leoy.moncoach.data.EtatCompagnon
@@ -104,7 +115,17 @@ fun EcranProgres(
     bonusCoopSemaine: Int = 0,
     onRelancerSeance: ((JourProgramme) -> Unit)? = null,
     ouvrirSanctuaireToken: Int = 0,
-    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)? = null
+    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)? = null,
+    etoilesBonus: Int = 0,
+    bonusCoopTotal: Int = 0,
+    couponsFamille: List<CouponFamille> = CouponsFamille.DEFAUT,
+    couponsUtilises: List<CouponUtilise> = emptyList(),
+    accessoireGardien: AccessoireGardien = AccessoireGardien.AUCUN,
+    aMotDePasseParental: Boolean = false,
+    onChoisirAccessoire: ((AccessoireGardien) -> Unit)? = null,
+    onEncaisserCoupon: ((CouponFamille, String?) -> Boolean)? = null,
+    onAjouterCoupon: ((String, Int, String?) -> Boolean)? = null,
+    onSupprimerCoupon: ((String, String?) -> Boolean)? = null
 ) {
     val fmt = remember { SimpleDateFormat("EEE d MMM, HH:mm", Locale.CANADA_FRENCH) }
     val volumeTotal = historique.sumOf { it.volumeKg }
@@ -357,23 +378,31 @@ fun EcranProgres(
                 historique = historique,
                 famille = famille,
                 couronneTribu = couronneTribu,
-                onChangerCompagnon = onChangerCompagnon
+                onChangerCompagnon = onChangerCompagnon,
+                accessoireGardien = accessoireGardien,
+                bonusCoopTotal = bonusCoopTotal,
+                onChoisirAccessoire = onChoisirAccessoire
             )
         } else if (junior && sousOnglet == 1) {
+            val totalEtoiles = CouponsFamille.etoilesTotales(historique, etoilesBonus)
+            val etoilesDispo = CouponsFamille.etoilesDisponibles(historique, etoilesBonus, couponsUtilises)
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                     StatCarteV2("Séances", "${historique.size}", VertEnergie, Modifier.weight(1f))
-                    StatCarteV2("Étoiles", "★ ${Gamification.etoiles(historique)}", OrangeAccent, Modifier.weight(1f))
+                    StatCarteV2("Étoiles dispo", "★ $etoilesDispo", OrangeAccent, Modifier.weight(1f))
                     StatCarteV2("Streak", "${Stats.streakJours(historique)}\u00A0j", RoseAccent, Modifier.weight(1f))
                 }
             }
-            val etoiles = Gamification.etoiles(historique)
-            val niveau = Gamification.niveauJunior(etoiles)
-            val prochain = Gamification.prochainNiveau(etoiles)
+            val niveau = Gamification.niveauJunior(totalEtoiles)
+            val prochain = Gamification.prochainNiveau(totalEtoiles)
             item {
                 CarteModerne(modifier = Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Tes étoiles : ★ $etoiles", fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = OrangeAccent)
+                        Text(
+                            if (etoilesDispo == totalEtoiles) "Tes étoiles : ★ $totalEtoiles"
+                            else "Étoiles : ★ $etoilesDispo dispo ($totalEtoiles au total)",
+                            fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = OrangeAccent
+                        )
                         Text("Niveau : $niveau", fontWeight = FontWeight.Bold, fontSize = 16.sp)
                         Text(
                             if (prochain != null) {
@@ -401,10 +430,29 @@ fun EcranProgres(
                     }
                 }
             }
+            sectionTropheesSpeciaux(
+                trophees = TropheesSpeciaux.calculer(
+                    profil = profilActif,
+                    hist = historique,
+                    autocollants = autocollants,
+                    etoilesBonus = etoilesBonus,
+                    bonusCoopTotal = bonusCoopTotal
+                )
+            )
+            sectionCoffretCoupons(
+                etoilesDispo = etoilesDispo,
+                couponsFamille = couponsFamille,
+                couponsUtilises = couponsUtilises,
+                aMotDePasseParental = aMotDePasseParental,
+                onEncaisserCoupon = onEncaisserCoupon,
+                onAjouterCoupon = onAjouterCoupon,
+                onSupprimerCoupon = onSupprimerCoupon
+            )
             sectionAlbum(profilActif, autocollants)
         } else if (junior && sousOnglet == 2) {
             if (famille.size >= 2) {
                 item { CarteQueteTribu(Tribu.queteSemaine(famille, bonusCoopSemaine = bonusCoopSemaine)) }
+                item { CarteBossTribu(BossTribu.etatSemaine(famille, bonusCoopSemaine = bonusCoopSemaine)) }
                 items(famille, key = { it.first.id }) { (membre, histMembre) ->
                     CarteMembreTribu(membre, histMembre, membre.id == profilActif.id)
                 }
@@ -419,6 +467,7 @@ fun EcranProgres(
                     Text("On additionne nos séances pour la quête commune — jamais les charges des enfants.", color = TexteDoux, fontSize = 12.sp)
                 }
                 item { CarteQueteTribu(Tribu.queteSemaine(famille, bonusCoopSemaine = bonusCoopSemaine)) }
+                item { CarteBossTribu(BossTribu.etatSemaine(famille, bonusCoopSemaine = bonusCoopSemaine)) }
                 items(famille, key = { it.first.id }) { (membre, histMembre) ->
                     CarteMembreTribu(membre, histMembre, membre.id == profilActif.id)
                 }
@@ -1040,11 +1089,15 @@ private fun LazyListScope.sectionSanctuaireGardiens(
     historique: List<SeanceFaite>,
     famille: List<Pair<Profil, List<SeanceFaite>>>,
     couronneTribu: Boolean,
-    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)?
+    onChangerCompagnon: ((EspeceCompagnon, Boolean) -> Unit)?,
+    accessoireGardien: AccessoireGardien,
+    bonusCoopTotal: Int,
+    onChoisirAccessoire: ((AccessoireGardien) -> Unit)?
 ) {
     val etatActif = Compagnons.calculer(profilActif, historique, couronneTribu)
     val stades = Compagnons.tousLesStades(profilActif.especeCompagnon)
     val couleurEspece = Color(profilActif.especeCompagnon.couleurHex)
+    val debloques = AccessoiresGardien.debloques(historique, etatActif, bonusCoopTotal)
 
     item {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1061,8 +1114,19 @@ private fun LazyListScope.sectionSanctuaireGardiens(
         CarteCompagnonHolo(
             etat = etatActif,
             profil = profilActif,
-            animer = true
+            animer = true,
+            accessoire = if (accessoireGardien in debloques) accessoireGardien else AccessoireGardien.AUCUN
         )
+    }
+
+    if (onChoisirAccessoire != null) {
+        item {
+            CarteAccessoiresGardien(
+                selection = accessoireGardien,
+                debloques = debloques,
+                onChoisir = onChoisirAccessoire
+            )
+        }
     }
 
     item {
@@ -1174,6 +1238,334 @@ private fun LazyListScope.sectionSanctuaireGardiens(
                     )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun CarteAccessoiresGardien(
+    selection: AccessoireGardien,
+    debloques: Set<AccessoireGardien>,
+    onChoisir: (AccessoireGardien) -> Unit
+) {
+    val palette = MonCoachPalette
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Accessoires du Gardien", fontWeight = FontWeight.Bold, fontSize = 14.5.sp, color = palette.vertEnergie)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AccessoireGardien.values().forEach { acc ->
+                    val ok = acc in debloques
+                    val sel = acc == selection
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (sel) AccentAplat else palette.surface2)
+                            .border(1.dp, if (sel) AccentAplat else palette.bordureFine, RoundedCornerShape(12.dp))
+                            .clickable(enabled = ok) { onChoisir(acc) }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    ) {
+                        Column {
+                            Text(
+                                if (ok) acc.label else "🔒 ${acc.label}",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (sel) TexteSurAccent else if (ok) palette.textePrincipal else palette.texteTertiaire
+                            )
+                            Text(
+                                acc.conditionLabel,
+                                fontSize = 10.sp,
+                                color = if (sel) TexteSurAccent.copy(alpha = 0.85f) else palette.texteDoux
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun LazyListScope.sectionTropheesSpeciaux(
+    trophees: List<com.leoy.moncoach.data.TropheeSpecial>
+) {
+    item {
+        Spacer(Modifier.height(4.dp))
+        Text("Salle des Trophées Spéciaux", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
+    }
+    items(trophees, key = { it.id }) { t ->
+        CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.padding(12.dp).fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        if (t.obtenu) "🏆 ${t.titre}" else t.titre,
+                        fontWeight = FontWeight.Bold,
+                        color = if (t.obtenu) VertEnergie else TextePrincipal,
+                        fontSize = 14.sp
+                    )
+                    Text(t.description, color = TexteDoux, fontSize = 12.sp)
+                }
+                Pastille(
+                    texte = t.progres,
+                    couleur = if (t.obtenu) VertEnergie else TexteTertiaire
+                )
+            }
+        }
+    }
+}
+
+private fun LazyListScope.sectionCoffretCoupons(
+    etoilesDispo: Int,
+    couponsFamille: List<CouponFamille>,
+    couponsUtilises: List<CouponUtilise>,
+    aMotDePasseParental: Boolean,
+    onEncaisserCoupon: ((CouponFamille, String?) -> Boolean)?,
+    onAjouterCoupon: ((String, Int, String?) -> Boolean)?,
+    onSupprimerCoupon: ((String, String?) -> Boolean)?
+) {
+    if (onEncaisserCoupon == null) return
+    item {
+        var couponAReclamer by remember { mutableStateOf<CouponFamille?>(null) }
+        var couponASupprimer by remember { mutableStateOf<CouponFamille?>(null) }
+        var montreAjoutCoupon by remember { mutableStateOf(false) }
+        var statutCoupon by remember { mutableStateOf<String?>(null) }
+
+        couponAReclamer?.let { cible ->
+            var mdp by remember { mutableStateOf("") }
+            var err by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { couponAReclamer = null },
+                title = { Text("Valider ce coupon ?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("${cible.titre} — coût : ★ ${cible.coutEtoiles}", fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "Tes séances enregistrées restent intactes : seules tes étoiles disponibles diminuent.",
+                            color = TexteDoux,
+                            fontSize = 12.sp
+                        )
+                        if (aMotDePasseParental) {
+                            OutlinedTextField(
+                                value = mdp,
+                                onValueChange = { mdp = it.take(32); err = null },
+                                label = { Text("Mot de passe parental") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        err?.let { Text(it, color = OrangeAccent, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (onEncaisserCoupon(cible, if (aMotDePasseParental) mdp else null)) {
+                            statutCoupon = "Coupon « ${cible.titre} » débloqué !"
+                            couponAReclamer = null
+                        } else {
+                            err = if (aMotDePasseParental) "Mot de passe incorrect ou étoiles insuffisantes." else "Étoiles insuffisantes."
+                        }
+                    }) { Text("Valider") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { couponAReclamer = null }) { Text("Annuler") }
+                }
+            )
+        }
+
+        couponASupprimer?.let { cible ->
+            var mdp by remember { mutableStateOf("") }
+            var err by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { couponASupprimer = null },
+                title = { Text("Retirer « ${cible.titre} » ?") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (aMotDePasseParental) {
+                            OutlinedTextField(
+                                value = mdp,
+                                onValueChange = { mdp = it.take(32); err = null },
+                                label = { Text("Mot de passe parental") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        } else {
+                            Text("Ce coupon sera retiré de la liste familiale.", color = TexteDoux, fontSize = 13.sp)
+                        }
+                        err?.let { Text(it, color = OrangeAccent, fontSize = 12.5.sp) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val ok = onSupprimerCoupon?.invoke(cible.id, if (aMotDePasseParental) mdp else null) ?: false
+                        if (ok) couponASupprimer = null else err = "Mot de passe incorrect."
+                    }) { Text("Supprimer") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { couponASupprimer = null }) { Text("Annuler") }
+                }
+            )
+        }
+
+        if (montreAjoutCoupon && onAjouterCoupon != null) {
+            var titre by remember { mutableStateOf("") }
+            var coutTxt by remember { mutableStateOf("5") }
+            var mdp by remember { mutableStateOf("") }
+            var err by remember { mutableStateOf<String?>(null) }
+            AlertDialog(
+                onDismissRequest = { montreAjoutCoupon = false },
+                title = { Text("Nouveau coupon famille") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = titre,
+                            onValueChange = { titre = it.take(40); err = null },
+                            label = { Text("Récompense (ex. Soirée crêpes)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = coutTxt,
+                            onValueChange = { coutTxt = it.filter { c -> c.isDigit() }.take(2); err = null },
+                            label = { Text("Coût en étoiles (1 à 50)") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        if (aMotDePasseParental) {
+                            OutlinedTextField(
+                                value = mdp,
+                                onValueChange = { mdp = it.take(32); err = null },
+                                label = { Text("Mot de passe parental") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        err?.let { Text(it, color = OrangeAccent, fontSize = 12.5.sp) }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        val cout = coutTxt.toIntOrNull()
+                        when {
+                            titre.isBlank() -> err = "Entre un titre de récompense."
+                            cout == null || cout !in 1..50 -> err = "Coût entre 1 et 50 étoiles."
+                            !onAjouterCoupon(titre, cout, if (aMotDePasseParental) mdp else null) -> err = "Mot de passe parental incorrect."
+                            else -> {
+                                montreAjoutCoupon = false
+                                statutCoupon = "Coupon ajouté !"
+                            }
+                        }
+                    }) { Text("Ajouter") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { montreAjoutCoupon = false }) { Text("Annuler") }
+                }
+            )
+        }
+
+        CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Coffret Coupons Famille", fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = OrangeAccent)
+                    Pastille("★ $etoilesDispo dispo", couleur = OrangeAccent)
+                }
+                Text(
+                    "Échange tes étoiles contre de vraies récompenses validées par tes parents.",
+                    color = TexteDoux,
+                    fontSize = 12.sp
+                )
+                statutCoupon?.let {
+                    Text(it, color = VertEnergie, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (couponsFamille.isEmpty()) {
+                    Text("Aucun coupon configuré pour l'instant.", color = TexteDoux, fontSize = 12.5.sp)
+                } else {
+                    couponsFamille.forEach { coupon ->
+                        val assez = etoilesDispo >= coupon.coutEtoiles
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Surface2)
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(coupon.titre, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
+                                Text("★ ${coupon.coutEtoiles} étoiles", color = OrangeAccent, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            if (onSupprimerCoupon != null) {
+                                TextButton(onClick = { couponASupprimer = coupon }) {
+                                    Text("×", color = TexteTertiaire, fontSize = 16.sp)
+                                }
+                            }
+                            BoutonSecondaire(
+                                texte = if (assez) "Échanger" else "★ ${coupon.coutEtoiles}",
+                                onClick = { if (assez) couponAReclamer = coupon },
+                                hauteur = 40.dp,
+                                couleurTexte = if (assez) VertEnergie else TexteTertiaire
+                            )
+                        }
+                    }
+                }
+                if (onAjouterCoupon != null) {
+                    BoutonSecondaire(
+                        texte = "+ Ajouter un coupon (parents)",
+                        onClick = { montreAjoutCoupon = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        hauteur = 42.dp
+                    )
+                }
+                if (couponsUtilises.isNotEmpty()) {
+                    Text(
+                        "Dernier coupon débloqué : ${couponsUtilises.first().titre} (${couponsUtilises.size} au total)",
+                        color = VertEnergie,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarteBossTribu(boss: BossTribuSemaine) {
+    CarteMonCoach(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("BOSS DE LA TRIBU", color = RoseAccent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(boss.nom, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = TextePrincipal)
+                }
+                Pastille(
+                    texte = if (boss.vaincu) "Vaincu !" else "${boss.pvRestants}/${boss.pvMax} PV",
+                    couleur = if (boss.vaincu) VertEnergie else RoseAccent
+                )
+            }
+            Text(boss.sousTitre, color = TexteDoux, fontSize = 12.sp)
+            Box(
+                Modifier.fillMaxWidth().height(10.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Surface2)
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(if (boss.vaincu) 1f else boss.fractionVie.coerceAtLeast(0.04f))
+                        .height(10.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (boss.vaincu) VertEnergie else RoseAccent)
+                )
+            }
+            Text(boss.message, color = if (boss.vaincu) VertEnergie else TexteDoux, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
         }
     }
 }

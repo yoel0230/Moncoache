@@ -300,7 +300,9 @@ class MainActivity : ComponentActivity() {
                                                 onFermerFinisherGroupe = { vm.fermerFinisherGroupe() },
                                                 familleHistoriques = ui.familleHistoriques,
                                                 bonusCoopSemaine = ui.bonusCoopSemaine,
-                                                onOuvrirSanctuaire = { vm.ouvrirSanctuaireGardiens() }
+                                                onOuvrirSanctuaire = { vm.ouvrirSanctuaireGardiens() },
+                                                etoilesBonus = ui.etoilesBonus,
+                                                accessoireGardien = ui.accessoireGardien
                                             )
                                             OngletApp.SEANCE -> {
                                                 if (groupe != null) {
@@ -333,6 +335,9 @@ class MainActivity : ComponentActivity() {
                                                         couronneTribu = couronneTribuActuelle,
                                                         estDernierParticipant = estDernierGroupe,
                                                         vocalPartage = vocalPartage,
+                                                        defiSurpriseFaitAujourdhui = ui.defiSurpriseFaitAujourdhui,
+                                                        onValiderDefiSurprise = if (profilCourant.id == p.id) ({ vm.validerDefiSurprise() }) else null,
+                                                        accessoireGardien = if (profilCourant.id == p.id) ui.accessoireGardien else com.leoy.moncoach.data.AccessoireGardien.AUCUN,
                                                         duoBanner = {
                                                             Column(
                                                                 Modifier.fillMaxWidth()
@@ -479,7 +484,10 @@ class MainActivity : ComponentActivity() {
                                                             onBasculerCoachVocal = { vm.basculerCoachVocal() },
                                                             couronneTribu = couronneSolo,
                                                             estDernierParticipant = true,
-                                                            vocalPartage = vocalPartage
+                                                            vocalPartage = vocalPartage,
+                                                            defiSurpriseFaitAujourdhui = ui.defiSurpriseFaitAujourdhui,
+                                                            onValiderDefiSurprise = { vm.validerDefiSurprise() },
+                                                            accessoireGardien = ui.accessoireGardien
                                                         )
                                                     }
                                                 }
@@ -503,7 +511,17 @@ class MainActivity : ComponentActivity() {
                                                 bonusCoopSemaine = ui.bonusCoopSemaine,
                                                 onRelancerSeance = { vm.demarrerSeance(it) },
                                                 ouvrirSanctuaireToken = ui.sanctuaireToken,
-                                                onChangerCompagnon = { esp, sobre -> vm.majCompagnon(esp, sobre) }
+                                                onChangerCompagnon = { esp, sobre -> vm.majCompagnon(esp, sobre) },
+                                                etoilesBonus = ui.etoilesBonus,
+                                                bonusCoopTotal = ui.bonusCoopTotal,
+                                                couponsFamille = ui.couponsFamille,
+                                                couponsUtilises = ui.couponsUtilises,
+                                                accessoireGardien = ui.accessoireGardien,
+                                                aMotDePasseParental = ui.aMotDePasseParental,
+                                                onChoisirAccessoire = { vm.choisirAccessoireGardien(it) },
+                                                onEncaisserCoupon = { c, mdp -> vm.encaisserCouponFamille(c, mdp) },
+                                                onAjouterCoupon = { t, cout, mdp -> vm.ajouterCouponFamille(t, cout, mdp) },
+                                                onSupprimerCoupon = { cid, mdp -> vm.supprimerCouponFamille(cid, mdp) }
                                             )
                                             OngletApp.PROFIL -> EcranProfil(
                                                 profil = p,

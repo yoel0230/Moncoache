@@ -47,6 +47,9 @@ object SauvegardeJson {
                 val pesees = registre.pesees(p.id)
                 val routines = registre.routinesFavorites(p.id)
                 val prevention = registre.intentionPrevention(p.id)
+                val etoilesBonus = registre.etoilesBonus(p.id)
+                val accessoire = registre.accessoireGardien(p.id)
+                val couponsUtilises = registre.couponsUtilises(p.id)
                 append("    {\n")
                 append("      \"id\": ").append(escJson(p.id)).append(",\n")
                 append("      \"prenom\": ").append(escJson(p.prenom)).append(",\n")
@@ -105,9 +108,26 @@ object SauvegardeJson {
                     if (idxR < routines.lastIndex) append(",")
                     append("\n")
                 }
+                append("      ],\n")
+                append("      \"etoilesBonus\": ").append(etoilesBonus).append(",\n")
+                append("      \"accessoireGardien\": ").append(escJson(accessoire.name)).append(",\n")
+                append("      \"couponsUtilises\": [\n")
+                couponsUtilises.forEachIndexed { idxC, cu ->
+                    append("        {\"dateMillis\":${cu.dateMillis},\"couponId\":${escJson(cu.couponId)},\"titre\":${escJson(cu.titre)},\"coutEtoiles\":${cu.coutEtoiles}}")
+                    if (idxC < couponsUtilises.lastIndex) append(",")
+                    append("\n")
+                }
                 append("      ]\n")
                 append("    }")
                 if (idxP < profils.lastIndex) append(",")
+                append("\n")
+            }
+            append("  ],\n")
+            val couponsFamille = registre.couponsFamille()
+            append("  \"couponsFamille\": [\n")
+            couponsFamille.forEachIndexed { idxCf, c ->
+                append("    {\"id\":${escJson(c.id)},\"titre\":${escJson(c.titre)},\"coutEtoiles\":${c.coutEtoiles}}")
+                if (idxCf < couponsFamille.lastIndex) append(",")
                 append("\n")
             }
             append("  ]\n")
@@ -129,7 +149,10 @@ object SauvegardeJson {
         val autocollants: Map<String, Autocollant>,
         val pesees: List<Pesee>,
         val prevention: String?,
-        val routines: List<RoutineFavorite>
+        val routines: List<RoutineFavorite>,
+        val etoilesBonus: Int,
+        val accessoire: AccessoireGardien,
+        val couponsUtilises: List<CouponUtilise>
     )
 
     private data class SauvegardeParsee(
@@ -137,6 +160,7 @@ object SauvegardeJson {
         val actifId: String?,
         val coachVocal: Boolean?,
         val bonusCoop: List<Long>?,
+        val couponsFamille: List<CouponFamille>?,
         val prepares: List<ProfilPrepare>
     )
 
@@ -250,16 +274,38 @@ object SauvegardeJson {
                 if (eids.isEmpty()) null else RoutineFavorite(rid, rnom, eids)
             }
 
-            ProfilPrepare(profil, hist, stickers, pesees, prev, routines)
+            val etoilesBonus = (pMap["etoilesBonus"] as? Number)?.toInt()?.coerceAtLeast(0) ?: 0
+            val accessoire = (pMap["accessoireGardien"] as? String)?.let {
+                try { AccessoireGardien.valueOf(it) } catch (_: Exception) { null }
+            } ?: AccessoireGardien.AUCUN
+            @Suppress("UNCHECKED_CAST")
+            val couponsUtilisesRaw = pMap["couponsUtilises"] as? List<Map<String, Any?>> ?: emptyList()
+            val couponsUtilises = couponsUtilisesRaw.mapNotNull { cMap ->
+                val d = (cMap["dateMillis"] as? Number)?.toLong() ?: return@mapNotNull null
+                val cid = (cMap["couponId"] as? String).orEmpty()
+                val titre = (cMap["titre"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val cout = (cMap["coutEtoiles"] as? Number)?.toInt()?.coerceIn(1, 50) ?: return@mapNotNull null
+                CouponUtilise(d, cid, titre, cout)
+            }
+
+            ProfilPrepare(profil, hist, stickers, pesees, prev, routines, etoilesBonus, accessoire, couponsUtilises)
         }
 
         @Suppress("UNCHECKED_CAST")
         val bonusCoop = (root["bonusCoop"] as? List<Any?>)?.mapNotNull { (it as? Number)?.toLong() }
+        @Suppress("UNCHECKED_CAST")
+        val couponsFamille = (root["couponsFamille"] as? List<Map<String, Any?>>)?.mapNotNull { cMap ->
+            val cid = (cMap["id"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val titre = (cMap["titre"] as? String)?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val cout = (cMap["coutEtoiles"] as? Number)?.toInt()?.coerceIn(1, 50) ?: return@mapNotNull null
+            CouponFamille(cid, titre, cout)
+        }
         return SauvegardeParsee(
             version = version,
             actifId = root["actifId"] as? String,
             coachVocal = root["coachVocal"] as? Boolean,
             bonusCoop = bonusCoop,
+            couponsFamille = couponsFamille,
             prepares = prepares
         )
     }
@@ -289,6 +335,15 @@ object SauvegardeJson {
             registre.sauverPesees(sauve.id, item.pesees)
             registre.definirIntentionPrevention(sauve.id, item.prevention)
             registre.sauverRoutinesFavorites(sauve.id, item.routines)
+            if (item.etoilesBonus > 0 || pMapHasV82(parsed)) {
+                registre.sauverEtoilesBonus(sauve.id, item.etoilesBonus)
+            }
+            if (item.accessoire != AccessoireGardien.AUCUN) {
+                registre.definirAccessoireGardien(sauve.id, item.accessoire)
+            }
+            if (item.couponsUtilises.isNotEmpty()) {
+                registre.sauverCouponsUtilises(sauve.id, item.couponsUtilises)
+            }
         }
 
         val actifImporte = parsed.actifId
@@ -299,8 +354,12 @@ object SauvegardeJson {
         }
         parsed.coachVocal?.let { registre.definirCoachVocal(it) }
         parsed.bonusCoop?.let { registre.sauverBonusCoopTimestamps(it) }
+        parsed.couponsFamille?.let { registre.sauverCouponsFamille(it) }
         parsed.prepares.size
     }
+
+    private fun pMapHasV82(parsed: SauvegardeParsee): Boolean =
+        parsed.couponsFamille != null
 
     private class ParseurJson(private val src: String) {
         private var pos = 0

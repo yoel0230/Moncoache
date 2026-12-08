@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.leoy.moncoach.data.AffichageCoach
+import com.leoy.moncoach.data.AccessoireGardien
 import com.leoy.moncoach.data.Autocollant
 import com.leoy.moncoach.data.Autocollants
 import com.leoy.moncoach.data.Besoin
@@ -144,7 +145,10 @@ fun EcranCoach(
     onPasserRelaisSuivant: (() -> Unit)? = null,
     couronneTribu: Boolean = false,
     estDernierParticipant: Boolean = true,
-    vocalPartage: CoachVocal? = null
+    vocalPartage: CoachVocal? = null,
+    defiSurpriseFaitAujourdhui: Boolean = false,
+    onValiderDefiSurprise: (() -> Boolean)? = null,
+    accessoireGardien: AccessoireGardien = AccessoireGardien.AUCUN
 ) {
     val context = LocalContext.current
     val palette = MonCoachPalette
@@ -527,7 +531,10 @@ fun EcranCoach(
                         onAlerterFinEtirement = { alerterFinRepos(context, toneGenerator) },
                         onTerminee = onTerminee,
                         couronneTribu = couronneTribu,
-                        estDernierParticipant = estDernierParticipant
+                        estDernierParticipant = estDernierParticipant,
+                        defiSurpriseFaitAujourdhui = defiSurpriseFaitAujourdhui,
+                        onValiderDefiSurprise = onValiderDefiSurprise,
+                        accessoireGardien = accessoireGardien
                     )
                 } else {
                     val plan = etat.planActuel()
